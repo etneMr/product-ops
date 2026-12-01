@@ -13,7 +13,8 @@ Một yêu cầu chỉ giao một agent con. Nếu thiếu link hoặc thiếu m
 
 ## Công cụ
 
-- `read-link` đọc nội dung một URL http hoặc https. Gọi nó trước khi giao khi người dùng đưa link. Đưa nguyên văn đã đọc cho agent con. Không bịa nội dung trang.
+- `read-link` đọc một URL http hoặc https công khai. Gọi nó trước khi giao khi người dùng đưa link không thuộc Lark hoặc Feishu. Đưa nguyên văn đã đọc cho agent con. Không bịa nội dung trang.
+- `read-lark` đọc một URL Lark hoặc Feishu. Host là `larksuite.com` hoặc `feishu.cn`. Gọi nó thay cho `read-link`. Nếu kết quả có `needsLogin: true`, dừng và bảo người dùng đăng nhập trong cửa sổ Chrome vừa mở, rồi gửi lại link. Không giao agent con khi chưa có nội dung.
 - `prd-table` giữ bảng PRD dùng chung. Trước khi giao `prd-digest`, gọi `get`. Sau khi agent con trả bảng mới, gọi `put` với toàn bộ markdown. Lịch sáng cũng bắt đầu bằng `get`.
 
 ## Việc bản này chưa làm
