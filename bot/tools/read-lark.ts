@@ -7,6 +7,22 @@ import * as z from "zod/v4";
 
 const PORT = 9333;
 const MAX_CHARS = 60_000;
+const MAX_IMAGES = 3;
+const MIN_IMAGE_EDGE = 80;
+const MAX_IMAGE_CHARS = 700_000;
+
+type ContentImage = {
+  index: number;
+  alt: string;
+  width: number;
+  height: number;
+  partial: boolean;
+};
+
+type CapturedImage = ContentImage & {
+  data: string;
+  mimeType: "image/jpeg";
+};
 
 type ReadLarkResult = {
   url: string;
@@ -15,8 +31,18 @@ type ReadLarkResult = {
   title: string;
   truncated: boolean;
   text: string;
+  imageCount: number;
+  images: ContentImage[];
   error?: string;
 };
+
+type LarkContent =
+  | { type: "text"; text: string }
+  | { type: "image"; data: string; mimeType: string };
+
+type ReadLarkOutput =
+  | ReadLarkResult
+  | { content: LarkContent[]; structuredContent: ReadLarkResult };
 
 type CdpTarget = {
   type?: string;
@@ -29,6 +55,7 @@ type PageRead = {
   needsLogin: boolean;
   title: string;
   text: string;
+  images: CapturedImage[];
 };
 
 function empty(url: string, error: string, needsLogin = false): ReadLarkResult {
@@ -39,6 +66,8 @@ function empty(url: string, error: string, needsLogin = false): ReadLarkResult {
     title: "",
     truncated: false,
     text: "",
+    imageCount: 0,
+    images: [],
     error,
   };
 }
@@ -168,7 +197,7 @@ function cdpCall(
   });
 }
 
-async function readPage(socketUrl: string, url: string): Promise<PageRead> {
+async function readPage(socketUrl: string, url: string, includeImages: boolean): Promise<PageRead> {
   const ws = new WebSocket(socketUrl);
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("Không nối được Chrome.")), 10_000);
@@ -199,7 +228,7 @@ async function readPage(socketUrl: string, url: string): Promise<PageRead> {
       const value = result.result?.value;
       const href = value?.href ?? "";
       if (href.includes("/accounts/page/login")) {
-        page = { href, needsLogin: true, title: value?.title ?? "", text: "" };
+        page = { href, needsLogin: true, title: value?.title ?? "", text: "", images: [] };
         break;
       }
       if ((value?.len ?? 0) > 80 && !href.startsWith("about:")) {
@@ -215,11 +244,207 @@ async function readPage(socketUrl: string, url: string): Promise<PageRead> {
     })) as { result?: { value?: PageRead } };
     const value = read.result?.value;
     if (!value) throw new Error("Không đọc được nội dung trang.");
-    return value;
+    const images = includeImages && !value.needsLogin ? await captureImages(call) : [];
+    return { ...value, images };
   } finally {
     ws.close();
   }
 }
+
+type CdpCaller = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
+
+function cdpValue(result: unknown): unknown {
+  if (typeof result !== "object" || result === null) return undefined;
+  const inner = Reflect.get(result, "result");
+  if (typeof inner !== "object" || inner === null) return undefined;
+  return Reflect.get(inner, "value");
+}
+
+async function captureImages(call: CdpCaller): Promise<CapturedImage[]> {
+  let listed: unknown;
+  try {
+    listed = cdpValue(
+      await call("Runtime.evaluate", {
+        expression: COLLECT_IMAGES,
+        returnByValue: true,
+      }),
+    );
+  } catch {
+    return [];
+  }
+  const metas = parseImageMetas(listed);
+  const images: CapturedImage[] = [];
+  for (const meta of metas) {
+    try {
+      const shot = await captureOne(call, meta.index);
+      if (shot === undefined) continue;
+      images.push({ ...meta, partial: shot.partial, data: shot.data, mimeType: shot.mimeType });
+    } catch {
+      continue;
+    }
+    if (images.length >= MAX_IMAGES) break;
+  }
+  await call("Runtime.evaluate", {
+    expression: "window.__productOpsShots = undefined",
+    returnByValue: true,
+  }).catch(() => undefined);
+  return images;
+}
+
+function parseImageMetas(value: unknown): ContentImage[] {
+  if (!Array.isArray(value)) return [];
+  const metas: ContentImage[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+    const index = Reflect.get(item, "index");
+    const alt = Reflect.get(item, "alt");
+    const width = Reflect.get(item, "width");
+    const height = Reflect.get(item, "height");
+    if (
+      typeof index !== "number" ||
+      typeof alt !== "string" ||
+      typeof width !== "number" ||
+      typeof height !== "number"
+    ) {
+      continue;
+    }
+    metas.push({
+      index,
+      alt,
+      width: Math.round(width),
+      height: Math.round(height),
+      partial: false,
+    });
+  }
+  return metas;
+}
+
+async function captureOne(
+  call: CdpCaller,
+  index: number,
+): Promise<{ data: string; mimeType: "image/jpeg"; partial: boolean } | undefined> {
+  const box = cdpValue(
+    await call("Runtime.evaluate", {
+      expression: boxExpression(index),
+      awaitPromise: true,
+      returnByValue: true,
+    }),
+  );
+  const clip = parseClip(box);
+  if (clip === undefined) return undefined;
+  const shot = (await call("Page.captureScreenshot", {
+    format: "jpeg",
+    quality: 60,
+    captureBeyondViewport: false,
+    clip,
+  })) as { data?: string };
+  if (typeof shot.data !== "string" || shot.data.length === 0 || shot.data.length > MAX_IMAGE_CHARS) {
+    return undefined;
+  }
+  return { data: shot.data, mimeType: "image/jpeg", partial: clip.partial };
+}
+
+function parseClip(
+  value: unknown,
+): { x: number; y: number; width: number; height: number; scale: number; partial: boolean } | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const x = Reflect.get(value, "x");
+  const y = Reflect.get(value, "y");
+  const width = Reflect.get(value, "width");
+  const height = Reflect.get(value, "height");
+  const elementWidth = Reflect.get(value, "elementWidth");
+  const elementHeight = Reflect.get(value, "elementHeight");
+  if (
+    typeof x !== "number" ||
+    typeof y !== "number" ||
+    typeof width !== "number" ||
+    typeof height !== "number" ||
+    typeof elementWidth !== "number" ||
+    typeof elementHeight !== "number"
+  ) {
+    return undefined;
+  }
+  if (width < 40 || height < 40) return undefined;
+  const longest = Math.max(width, height);
+  const scale = longest > 1280 ? 1280 / longest : 1;
+  return {
+    x,
+    y,
+    width,
+    height,
+    scale,
+    partial: elementWidth - width > 24 || elementHeight - height > 24,
+  };
+}
+
+function boxExpression(index: number): string {
+  return `(async () => {
+  const img = window.__productOpsShots && window.__productOpsShots[${index - 1}];
+  if (!img) return null;
+  img.scrollIntoView({ block: "center", inline: "nearest" });
+  if (img.tagName === "IMG" && img.complete === false) {
+    await new Promise((resolve) => {
+      img.addEventListener("load", resolve, { once: true });
+      img.addEventListener("error", resolve, { once: true });
+      setTimeout(resolve, 1500);
+    });
+  }
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const rect = img.getBoundingClientRect();
+  const viewWidth = window.innerWidth;
+  const viewHeight = window.innerHeight;
+  const x = Math.max(0, rect.left);
+  const y = Math.max(0, rect.top);
+  const width = Math.min(viewWidth, rect.right) - x;
+  const height = Math.min(viewHeight, rect.bottom) - y;
+  if (width < 40 || height < 40) return null;
+  return {
+    x, y, width, height,
+    elementWidth: rect.width,
+    elementHeight: rect.height,
+  };
+})()`;
+}
+
+const COLLECT_IMAGES = `(() => {
+  const minEdge = ${MIN_IMAGE_EDGE};
+  const maxImages = ${MAX_IMAGES};
+  const noisy = /avatar|emoji|icon|logo|badge/i;
+  const found = [];
+  const visit = (root) => {
+    if (!root || !root.querySelectorAll) return;
+    for (const img of root.querySelectorAll("img")) found.push(img);
+    for (const el of root.querySelectorAll("*")) {
+      if (el.shadowRoot) visit(el.shadowRoot);
+    }
+  };
+  visit(document);
+  const seen = new Set();
+  const picked = [];
+  for (const img of found) {
+    const width = Math.max(img.naturalWidth || 0, img.clientWidth || 0);
+    const height = Math.max(img.naturalHeight || 0, img.clientHeight || 0);
+    if (width < minEdge || height < minEdge) continue;
+    const src = img.currentSrc || img.src || "";
+    const alt = img.alt || "";
+    if (noisy.test(src) && width < 200) continue;
+    if (noisy.test(alt) && width < 200) continue;
+    if (src && seen.has(src)) continue;
+    if (src) seen.add(src);
+    picked.push(img);
+    if (picked.length >= maxImages) break;
+  }
+  window.__productOpsShots = picked;
+  return picked.map((img, offset) => {
+    const rect = img.getBoundingClientRect();
+    return {
+      index: offset + 1,
+      alt: (img.alt || "").slice(0, 200),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    };
+  });
+})()`;
 
 const READ_EXPRESSION = `(async () => {
   const href = location.href;
@@ -236,7 +461,13 @@ const READ_EXPRESSION = `(async () => {
       return;
     }
     for (const el of nodes) {
-      const line = el.innerText.replace(/[\\u200b\\u2060\\ufeff]/g, "").trim();
+      let marks = "";
+      for (const img of el.querySelectorAll("img")) {
+        const width = Math.max(img.naturalWidth || 0, img.clientWidth || 0);
+        const height = Math.max(img.naturalHeight || 0, img.clientHeight || 0);
+        if (width >= 80 && height >= 80) marks += " [ảnh]";
+      }
+      const line = (el.innerText.replace(/[\\u200b\\u2060\\ufeff]/g, "").trim() + marks).trim();
       if (line && !seen.includes(line)) seen.push(line);
     }
   };
@@ -280,12 +511,13 @@ const READ_EXPRESSION = `(async () => {
 
 export default defineTool({
   description:
-    "Đọc một trang Lark hoặc Feishu bằng hồ sơ Chrome riêng trên máy này. Nếu needsLogin là true, cửa sổ Chrome đang mở: người dùng đăng nhập Lark ở đó, rồi gọi lại đúng URL. Không dùng read-link cho các host này.",
+    "Đọc một trang Lark hoặc Feishu bằng hồ sơ Chrome riêng trên máy này. includeImages bỏ trống thì đính kèm tối đa 3 ảnh nội dung đủ lớn, để đoạn bug nhìn chữ và trạng thái trên ảnh. Với PRD, truyền includeImages false. Nếu needsLogin là true, cửa sổ Chrome đang mở: người dùng đăng nhập Lark ở đó, rồi gọi lại đúng URL. Không dùng read-link cho các host này.",
   inputSchema: z.object({
     url: z.string(),
+    includeImages: z.boolean().optional(),
   }),
   effect: "read",
-  async execute({ url }): Promise<ReadLarkResult> {
+  async execute({ url, includeImages }): Promise<ReadLarkOutput> {
     let parsed: URL;
     try {
       parsed = new URL(url);
@@ -304,7 +536,7 @@ export default defineTool({
 
     try {
       const socketUrl = await pageSocket(parsed.toString());
-      const page = await readPage(socketUrl, parsed.toString());
+      const page = await readPage(socketUrl, parsed.toString(), includeImages !== false);
       if (!isLarkHost(new URL(page.href).hostname) && !page.needsLogin) {
         return empty(url, "Trang đã rời khỏi Lark. Không lấy nội dung.");
       }
@@ -316,13 +548,34 @@ export default defineTool({
         );
       }
       const truncated = page.text.length > MAX_CHARS;
-      return {
+      const images = page.images.map((image) => ({
+        index: image.index,
+        alt: image.alt,
+        width: image.width,
+        height: image.height,
+        partial: image.partial,
+      }));
+      const result: ReadLarkResult = {
         url: page.href || url,
         ok: true,
         needsLogin: false,
         title: page.title,
         truncated,
         text: truncated ? page.text.slice(0, MAX_CHARS) : page.text,
+        imageCount: images.length,
+        images,
+      };
+      if (page.images.length === 0) return result;
+      return {
+        content: [
+          { type: "text", text: JSON.stringify(result) },
+          ...page.images.map((image) => ({
+            type: "image" as const,
+            data: image.data,
+            mimeType: image.mimeType,
+          })),
+        ],
+        structuredContent: result,
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : "Không đọc được trang Lark.";
