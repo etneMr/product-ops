@@ -1,21 +1,32 @@
 import { defineTool } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
-import { findPrdRow, parsePrdDigest } from "../lib/prd-text";
-
-const TABLE_PATH = "prd/digest.md";
-const FILE_SCOPE = { scope: "deployment" as const };
+import { ensurePrdOutline, loadPrdDigest, loadPrdSources, persistPrdDigest, PRD_INDEX_PATH, PRD_TABLE_PATH } from "../lib/prd-store";
+import { findPrdRow, matchPrdDocument, omitPrdDocument, parsePrdDigest, renderPrdAnswer, renderPrdDigest, renderPrdIndex, searchPrdRows } from "../lib/prd-text";
 
 const inputSchema = z.object({
-  action: z.enum(["get", "put"]),
+  action: z.enum(["get", "put", "find", "delete"]),
   markdown: z.string().min(1).optional(),
   id: z.string().min(1).optional(),
+  query: z.string().min(1).optional(),
+  source: z.string().min(1).optional(),
+  full: z.boolean().optional(),
 });
 
+type PrdHit = {
+  link: string;
+  saved: boolean;
+  markdown: string;
+};
+
 type PrdTableResult = {
-  action: "get" | "put";
+  action: "get" | "put" | "find" | "delete";
   path: string;
   found: boolean;
   markdown: string;
+  count?: number;
+  removed?: number;
+  choices?: string[];
+  matches?: PrdHit[];
   id?: string;
   requirement?: string;
   source?: string;
@@ -26,31 +37,56 @@ type PrdTableResult = {
 
 export default defineTool({
   description:
-    "Đọc hoặc thay bảng PRD đã lưu. get không có id trả cả markdown. get với id, kể cả dạng @R15 hoặc @prd:R15, chỉ trả một yêu cầu. put ghi đè bằng markdown mới. Gọi get không id trước khi cập nhật cả bảng.",
+    "Mục lục PRD theo tài liệu và mục. Bản zh và bản en nằm ở file riêng. find nhận câu hỏi và trả tối đa 4 mục, kèm dẫn chứng tách theo ngôn ngữ. saved true nghĩa là không mở lại link. get với id trả một yêu cầu. get không id trả mục lục. get với full true trả markdown để cập nhật. put ghi mục lục, thay đổi, và từng file. delete nhận source là tên tài liệu và xóa mọi yêu cầu cùng nguyên văn của tài liệu đó. Chỉ gọi delete khi người dùng yêu cầu xóa.",
   inputSchema,
-  effect: (input) => (input.action === "get" ? "read" : "idempotent"),
+  needsApproval: (input) => input.action === "delete",
+  effect: (input) => (input.action === "delete" ? "write" : input.action === "put" ? "idempotent" : "read"),
   async execute(input, ctx): Promise<PrdTableResult> {
+    await ensurePrdOutline(ctx.host.files);
+    if (input.action === "find") {
+      const digest = await loadPrdDigest(ctx.host.files);
+      const sources = await loadPrdSources(ctx.host.files);
+      const found = searchPrdRows(digest.rows, input.query ?? "", sources);
+      const matches = found.matches.map((match) => ({
+        link: match.row.link,
+        saved: match.saved,
+        markdown: renderPrdAnswer(match.row, { lang: match.lang, excerpt: match.excerpt }),
+      }));
+      return {
+        action: "find",
+        path: PRD_INDEX_PATH,
+        found: matches.length > 0,
+        markdown: "",
+        count: found.total,
+        matches,
+      };
+    }
+
     if (input.action === "get") {
-      const markdown = (await ctx.host.files.read(TABLE_PATH, FILE_SCOPE)) ?? "";
+      const digest = await loadPrdDigest(ctx.host.files);
       const id = input.id?.trim() ?? "";
       if (id === "") {
+        if (input.full === true) {
+          const markdown = renderPrdDigest(digest);
+          return { action: "get", path: PRD_TABLE_PATH, found: markdown !== "", markdown };
+        }
         return {
           action: "get",
-          path: TABLE_PATH,
-          found: markdown !== "",
-          markdown,
+          path: PRD_INDEX_PATH,
+          found: digest.rows.length > 0,
+          markdown: digest.rows.length === 0 ? "" : renderPrdIndex(digest),
+          count: digest.rows.length,
         };
       }
-      const row = findPrdRow(parsePrdDigest(markdown).rows, id);
+      const row = findPrdRow(digest.rows, id);
       if (row === undefined) {
-        return { action: "get", path: TABLE_PATH, found: false, markdown: "", id };
+        return { action: "get", path: PRD_INDEX_PATH, found: false, markdown: "", id };
       }
       return {
         action: "get",
-        path: TABLE_PATH,
+        path: row.source,
         found: true,
-        markdown: `| ${row.id} | ${row.requirement} | ${row.source} | ${row.status} | ${row.note} | ${row.link} |`,
-        id: row.id,
+        markdown: renderPrdAnswer(row),
         requirement: row.requirement,
         source: row.source,
         status: row.status,
@@ -59,21 +95,49 @@ export default defineTool({
       };
     }
 
-    const markdown = input.markdown?.trim() ?? "";
-    if (markdown === "") {
+    if (input.action === "delete") {
+      const digest = await loadPrdDigest(ctx.host.files);
+      const matched = matchPrdDocument(digest.rows, input.source ?? "");
+      if (matched === undefined) {
+        return { action: "delete", path: PRD_INDEX_PATH, found: false, markdown: "Không thấy tài liệu này trong mục lục." };
+      }
+      if ("choices" in matched) {
+        return {
+          action: "delete",
+          path: PRD_INDEX_PATH,
+          found: false,
+          markdown: "Có nhiều tài liệu khớp. Hỏi người dùng chọn một tên.",
+          choices: matched.choices,
+        };
+      }
+      const next = omitPrdDocument(digest, matched.source);
+      if (next === undefined) {
+        return { action: "delete", path: PRD_INDEX_PATH, found: false, markdown: "Không thấy tài liệu này trong mục lục." };
+      }
+      await persistPrdDigest(ctx.host.files, next);
       return {
-        action: "put",
-        path: TABLE_PATH,
-        found: false,
+        action: "delete",
+        path: PRD_INDEX_PATH,
+        found: true,
         markdown: "",
+        source: matched.source,
+        removed: digest.rows.length - next.rows.length,
+        count: next.rows.length,
       };
     }
-    await ctx.host.files.write(TABLE_PATH, markdown, FILE_SCOPE);
+
+    const markdown = input.markdown?.trim() ?? "";
+    if (markdown === "") {
+      return { action: "put", path: PRD_TABLE_PATH, found: false, markdown: "" };
+    }
+    const digest = parsePrdDigest(markdown);
+    await persistPrdDigest(ctx.host.files, digest);
     return {
       action: "put",
-      path: TABLE_PATH,
-      found: true,
-      markdown,
+      path: PRD_INDEX_PATH,
+      found: digest.rows.length > 0,
+      markdown: renderPrdIndex(digest),
+      count: digest.rows.length,
     };
   },
 });

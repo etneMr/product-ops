@@ -1,5 +1,7 @@
 import { foldMention, nameNeedles } from "./mention";
-import { parsePrdDigest, type PrdRow } from "./prd-text";
+import { prdPageIndexPath } from "./prd-store";
+import { prdDocuments, prdItemPath, type PrdRow } from "./prd-text";
+import { escapeAttr, escapeText, renderShell, trashIcon } from "./ui-shell";
 
 const AGENTS = [
   {
@@ -40,6 +42,7 @@ export type AtlasData = {
   projects: AtlasProject[];
   sources: string[];
   rows: PrdRow[];
+  savedPaths: string[];
   catalogError?: string;
 };
 
@@ -80,320 +83,358 @@ export function readAtlasProjects(value: unknown): { projects: AtlasProject[]; e
 }
 
 export function renderAtlasPage(input: { data: AtlasData; playgroundBase: string }): string {
-  const playgroundHref = `${input.playgroundBase}/playground`;
-  const tokenHref = `${input.playgroundBase}/v1/channels/usage/board/tokens`;
-  const mapHref = `${input.playgroundBase}/v1/channels/map/board/atlas`;
+  const base = input.playgroundBase;
+  const playgroundHref = `${base}/playground`;
+  const prdHref = `${base}/v1/channels/map/board/prd`;
+  const mapApi = `${base}/v1/channels/map`;
+  const saved = new Set(input.data.savedPaths);
   const links = linkRows(input.data.rows, input.data.projects);
   const missingKeywords = input.data.projects.filter((project) => project.graphNote === "").length;
-  const agents = AGENTS.map((agent) => {
-    const count = agent.writesPrd ? input.data.rows.length : 0;
-    return `<article class="agent ${agent.writesPrd ? "writes" : ""}">
-      <header><span class="dot"></span><strong>${escapeText(agent.id)}</strong></header>
+  const agents = AGENTS.map(
+    (agent) => `<li class="agent${agent.writesPrd ? " writes" : ""}">
+      <strong>${escapeText(agent.id)}</strong>
       <p>${escapeText(agent.role)}</p>
-      <p class="count">${agent.writesPrd ? `${formatNum(count)} yêu cầu trong bảng` : "Không ghi bảng PRD"}</p>
-    </article>`;
-  }).join("");
-  const prdGroups = groupRows(input.data.rows)
+      <span class="agent-meta">${agent.writesPrd ? `Ghi ${formatNum(input.data.rows.length)} yêu cầu` : "Chỉ đọc"}</span>
+    </li>`,
+  ).join("");
+  const prdGroups = prdDocuments(input.data.rows)
     .map((group, index) => {
-      const rows = group.rows
-        .map((row) => {
-          const projects = links.get(row.id) ?? [];
-          const text = `${row.id} ${row.requirement} ${row.source} ${row.status} ${row.note} ${projects.map((project) => project.name).join(" ")}`;
-          const projectChips = projects
-            .map(
-              (project) =>
-                `<button type="button" class="mention" data-mention="@${escapeAttr(project.name)}">@${escapeText(project.name)}</button>`,
-            )
+      const sections = group.sections
+        .map((section) => {
+          const rows = section.rows
+            .map((row) => {
+              const projects = links.get(row.id) ?? [];
+              const text = `${row.id} ${row.section} ${row.requirement} ${row.source} ${row.status} ${row.note} ${projects.map((project) => project.name).join(" ")}`;
+              const projectTags = projects
+                .map((project) => `<button type="button" class="tag" data-copy="@${escapeAttr(project.name)}">@${escapeText(project.name)}</button>`)
+                .join("");
+              const fileLinks = `${savedFileLinks(prdHref, saved, row)}${row.link === "" ? "" : `<a class="tag" href="${escapeAttr(row.link)}">Nguồn</a>`}`;
+              return `<li class="req" data-text="${escapeAttr(text.toLowerCase())}">
+                <div class="req-id">
+                  <button type="button" class="tag tag--mention" data-copy="@${escapeAttr(row.id)}" aria-label="Chép @${escapeAttr(row.id)}">@${escapeText(row.id)}</button>
+                  <span class="pill ${statusClass(row.status)}">${escapeText(row.status || "chưa ghi")}</span>
+                </div>
+                <p class="req-text">${escapeText(row.requirement)}</p>
+                <div class="req-links">${projectTags}${fileLinks}</div>
+                <button type="button" class="icon-btn req-del" data-remove="prd" data-id="${escapeAttr(row.id)}" data-label="${escapeAttr(row.id)}" aria-label="Xóa yêu cầu ${escapeAttr(row.id)}">${trashIcon()}</button>
+              </li>`;
+            })
             .join("");
-          return `<li data-text="${escapeAttr(text.toLowerCase())}">
-            <div class="row-head">
-              <button type="button" class="mention" data-mention="@${escapeAttr(row.id)}">@${escapeText(row.id)}</button>
-              <span class="status ${statusClass(row.status)}">${escapeText(row.status || "chưa ghi")}</span>
-              <button type="button" class="danger" data-remove="prd" data-id="${escapeAttr(row.id)}" data-label="${escapeAttr(row.id)}">Xóa</button>
-            </div>
-            <p>${escapeText(row.requirement)}</p>
-            <div class="links">${projectChips}${row.link === "" ? "" : `<a href="${escapeAttr(row.link)}">Nguồn</a>`}</div>
-          </li>`;
+          return `<h3>${escapeText(section.section)}</h3><ul class="reqs">${rows}</ul>`;
         })
         .join("");
-      return `<details class="group" ${index === 0 ? "open" : ""}>
-        <summary><strong>${escapeText(group.source || "Không ghi nguồn")}</strong><span>${formatNum(group.rows.length)}</span></summary>
-        <ul>${rows}</ul>
+      const sourceName = group.source || "Không ghi nguồn";
+      const sourceId = group.source === "" ? "__none__" : group.source;
+      const count = group.sections.reduce((sum, section) => sum + section.rows.length, 0);
+      return `<details class="doc"${index === 0 ? " open" : ""}>
+        <summary>
+          <span class="chev" aria-hidden="true"></span>
+          <strong>${escapeText(sourceName)}</strong>
+          <span class="chip">${formatNum(count)} yêu cầu</span>
+          <button type="button" class="icon-btn" data-remove="prd-doc" data-id="${escapeAttr(sourceId)}" data-label="${escapeAttr(sourceName)}" aria-label="Xóa tài liệu ${escapeAttr(sourceName)}">${trashIcon()}</button>
+        </summary>
+        <div class="doc-body">${sections}</div>
       </details>`;
     })
     .join("");
   const projectCards = input.data.projects
     .map((project) => {
       const related = input.data.rows.filter((row) => (links.get(row.id) ?? []).some((item) => item.id === project.id));
-      const shown = related.slice(0, 12);
+      const shown = related.slice(0, 8);
       const more = related.length - shown.length;
       const keywordChips =
         project.graphNote !== ""
           ? ""
           : [
-              `<span class="chip missing">Chưa analyze. Index để lấy cụm từ graph.</span>`,
-              ...project.keywords.slice(0, 24).map((keyword) => `<span class="chip">${escapeText(keyword)}</span>`),
-              project.keywords.length > 24 ? `<span class="chip">+${formatNum(project.keywords.length - 24)}</span>` : "",
+              `<span class="chip chip--warn">Chưa analyze</span>`,
+              ...project.keywords.slice(0, 16).map((keyword) => `<span class="chip">${escapeText(keyword)}</span>`),
+              project.keywords.length > 16 ? `<span class="chip">+${formatNum(project.keywords.length - 16)}</span>` : "",
             ].join("");
       const graphChips =
         project.graph.length === 0
           ? ""
           : project.graph
-              .slice(0, 12)
-              .map((label) => `<span class="chip graph">${escapeText(label)}</span>`)
-              .join("") +
-            (project.graph.length > 12 ? `<span class="chip graph">+${formatNum(project.graph.length - 12)}</span>` : "");
+              .slice(0, 10)
+              .map((label) => `<span class="chip chip--accent">${escapeText(label)}</span>`)
+              .join("") + (project.graph.length > 10 ? `<span class="chip chip--accent">+${formatNum(project.graph.length - 10)}</span>` : "");
       const traits = [
-        project.areas.length > 0 ? project.areas.join(" / ") : "Ở thư mục gốc của lần index",
+        project.areas.length > 0 ? project.areas.join(" / ") : "",
         remoteHost(project.remote),
-        project.graphNote,
-        project.indexedAt === "" ? "" : `Index ${formatTime(project.indexedAt)}`,
+        project.indexedAt === "" ? "Chưa index" : `Index ${formatTime(project.indexedAt)}`,
       ].filter((trait) => trait !== "");
       const text = `${project.name} ${project.path} ${project.keywords.join(" ")} ${project.graph.join(" ")} ${traits.join(" ")} ${related.map((row) => row.id).join(" ")}`;
-      return `<article class="project" data-text="${escapeAttr(text.toLowerCase())}">
-        <header>
-          <div>
-            <h3><label class="pick"><input type="checkbox" data-pick value="${escapeAttr(project.id)}" /> ${escapeText(project.name)}</label></h3>
-            <p class="path">${escapeText(project.path)}</p>
+      const relatedTags =
+        shown.length === 0
+          ? `<p class="muted-line">Chưa có yêu cầu PRD nhắc tới repo này.</p>`
+          : `<div class="tags">${shown.map((row) => `<button type="button" class="tag" data-copy="@${escapeAttr(row.id)}">@${escapeText(row.id)}</button>`).join("")}${more > 0 ? `<span class="chip">+${formatNum(more)}</span>` : ""}</div>`;
+      return `<article class="repo panel" data-text="${escapeAttr(text.toLowerCase())}">
+        <header class="repo-head">
+          <label class="check repo-name"><input type="checkbox" data-pick value="${escapeAttr(project.id)}" /><span>${escapeText(project.name)}</span></label>
+          <div class="repo-actions">
+            <button type="button" class="btn btn--sm" data-copy="@${escapeAttr(project.name)}">Chép @</button>
+            <button type="button" class="icon-btn" data-remove="project" data-id="${escapeAttr(project.id)}" data-label="${escapeAttr(project.name)}" aria-label="Xóa ${escapeAttr(project.name)} khỏi chỉ mục">${trashIcon()}</button>
           </div>
-          <button type="button" class="mention" data-mention="@${escapeAttr(project.name)}">Chép @</button>
-          <button type="button" class="danger" data-remove="project" data-id="${escapeAttr(project.id)}" data-label="${escapeAttr(project.name)}">Xóa</button>
         </header>
-        <p class="traits">${traits.map((trait) => `<span>${escapeText(trait)}</span>`).join("")}</p>
-        ${keywordChips === "" ? "" : `<div class="chips">${keywordChips}</div>`}
-        ${graphChips === "" ? "" : `<div class="chips">${graphChips}</div>`}
-        <p class="related">${
-          shown.length === 0
-            ? "Chưa thấy yêu cầu PRD nhắc tên dự án này."
-            : `PRD: ${shown.map((row) => `@${escapeText(row.id)}`).join(" ")}${more > 0 ? ` +${formatNum(more)}` : ""}`
-        }</p>
+        <p class="repo-path mono">${escapeText(project.path)}</p>
+        <p class="repo-traits">${traits.map((trait) => `<span>${escapeText(trait)}</span>`).join("")}</p>
+        ${graphChips === "" ? "" : `<div class="tags">${graphChips}</div>`}
+        ${keywordChips === "" ? "" : `<div class="tags">${keywordChips}</div>`}
+        <div class="repo-prd"><span class="repo-label">PRD liên quan</span>${relatedTags}</div>
       </article>`;
     })
     .join("");
-  const keywordNote =
+  const notes = [
+    input.data.catalogError === undefined ? "" : `<p class="note">${escapeText(input.data.catalogError)}</p>`,
     missingKeywords > 0
-      ? `<p class="note">${formatNum(missingKeywords)} dự án chưa analyze. Chọn các thẻ bên dưới, hoặc index toàn bộ. Mỗi repo có thể mất nhiều phút.</p>`
-      : "";
-  const catalogNote =
-    input.data.catalogError !== undefined ? `<p class="note">${escapeText(input.data.catalogError)}</p>` : "";
-  return `<!doctype html>
-<html lang="vi">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Bản đồ product-ops</title>
-  <style>
-    :root { color-scheme: dark; }
-    * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; display: flex; font: 14px/1.5 "Segoe UI", ui-sans-serif, system-ui, sans-serif; background: #0c0f13; color: #e8edf2; }
-    .product-ops-nav { width: 232px; flex: none; height: 100vh; position: sticky; top: 0; padding: 22px 14px; background: #10141a; border-right: 1px solid rgba(255,255,255,.06); }
-    .product-ops-nav .brand { display: flex; align-items: center; gap: 10px; margin: 0 8px 22px; font-weight: 650; }
-    .product-ops-nav .mark, .hub .mark { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: #d7e4f5; color: #10141a; font-size: 12px; font-weight: 750; }
-    .product-ops-nav .section { margin: 0 10px 8px; color: #7d8794; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
-    .product-ops-nav a { display: flex; align-items: center; gap: 10px; margin-top: 2px; padding: 9px 10px; border-radius: 10px; color: #c5ced6; text-decoration: none; }
-    .product-ops-nav a svg { width: 16px; height: 16px; flex: none; }
-    .product-ops-nav a:hover { background: rgba(255,255,255,.04); color: #fff; }
-    .product-ops-nav a.active { background: #1c2430; color: #fff; }
-    main { flex: 1; min-width: 0; padding: 28px 32px 48px; }
-    h1 { font-size: 26px; line-height: 1.2; margin: 0; letter-spacing: -.03em; }
-    h2 { margin: 28px 0 12px; font-size: 18px; letter-spacing: -.02em; }
-    .lede, .note { max-width: 760px; color: #8b95a1; }
-    .search { margin-top: 16px; width: min(420px, 100%); border: 1px solid rgba(255,255,255,.1); background: #141920; color: #e8edf2; border-radius: 999px; padding: 10px 14px; }
-    .index-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
-    .index-bar button, .index-bar label { border: 1px solid rgba(255,255,255,.1); background: #171c23; color: #e8edf2; border-radius: 999px; padding: 8px 14px; font: inherit; cursor: pointer; }
-    .index-bar button:disabled { opacity: 0.5; cursor: default; }
-    .index-bar .status { color: #8b95a1; }
-    .pick { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
-    .diagram { margin-top: 22px; padding: 22px; border: 1px solid rgba(255,255,255,.06); border-radius: 18px; background: radial-gradient(circle at top, #18202b, #141920 55%); }
-    .hub { width: fit-content; margin: 0 auto; display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-radius: 14px; background: #10141a; border: 1px solid rgba(255,255,255,.08); }
-    .hub p, .agent p { margin: 2px 0 0; color: #8b95a1; }
-    .stem { width: 1px; height: 22px; margin: 0 auto; background: rgba(255,255,255,.16); }
-    .agents { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
-    .agent { padding: 12px 14px; border-radius: 14px; background: #10141a; border: 1px solid rgba(255,255,255,.06); }
-    .agent header { display: flex; align-items: center; gap: 8px; }
-    .dot { width: 8px; height: 8px; border-radius: 99px; background: #6f7884; }
-    .agent.writes { border-color: rgba(240, 215, 162, .45); }
-    .agent.writes .dot { background: #f0d7a2; }
-    .count { font-size: 12px; }
-    .groups, .projects { display: grid; gap: 10px; }
-    .projects { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
-    .group, .project { border: 1px solid rgba(255,255,255,.06); border-radius: 16px; background: #141920; }
-    .group summary { cursor: pointer; display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; list-style: none; }
-    .group summary::-webkit-details-marker { display: none; }
-    .group summary span, .path, .traits, .related { color: #8b95a1; }
-    .group ul { list-style: none; margin: 0; padding: 0 14px 12px; display: grid; gap: 10px; }
-    .group li { padding-top: 10px; border-top: 1px solid rgba(255,255,255,.05); }
-    .group li p, .project .related { margin: 6px 0; }
-    .row-head, .project header, .links, .chips, .traits { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .project { padding: 14px; }
-    .project h3 { margin: 0; font-size: 16px; }
-    .project header { justify-content: space-between; align-items: flex-start; }
-    .path { margin: 4px 0 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; }
-    .mention, .links a { border: 0; border-radius: 999px; padding: 4px 8px; background: #1c3044; color: #d7e4f5; font: inherit; cursor: pointer; text-decoration: none; }
-    .mention.copied { background: #173026; color: #b7e4c7; }
-    .danger { border: 0; border-radius: 999px; padding: 4px 8px; background: #3a2424; color: #f0c2c2; font: inherit; cursor: pointer; }
-    .danger:disabled { opacity: 0.6; cursor: default; }
-    .status, .chip { border-radius: 999px; padding: 2px 8px; background: #222833; color: #c5ced6; font-size: 12px; }
-    .status.todo { background: #3a2424; color: #f0c2c2; }
-    .status.part { background: #332915; color: #f0d7a2; }
-    .status.done { background: #173026; color: #b7e4c7; }
-    .chip.missing { background: #332915; color: #f0d7a2; }
-    .chip.graph { background: #1c3044; color: #d7e4f5; }
-    [hidden] { display: none !important; }
-    @media (max-width: 980px) { body { display: block; } .product-ops-nav { width: auto; height: auto; position: static; } }
-  </style>
-</head>
-<body>
-  <aside class="product-ops-nav">
-    <div class="brand"><span class="mark">po</span><span>product-ops</span></div>
-    <div class="section">Điều hướng</div>
-    <a href="${escapeAttr(playgroundHref)}">${chatIcon()}Hội thoại</a>
-    <a href="${escapeAttr(tokenHref)}">${tokenIcon()}Token</a>
-    <a class="active" href="${escapeAttr(mapHref)}">${mapIcon()}Bản đồ</a>
-  </aside>
-  <main>
-    <h1>Bản đồ mô hình</h1>
-    <p class="lede">Bốn agent, bảng PRD mà prd-digest đã ghi, và các checkout đã index. Bấm Chép @ rồi dán vào chat: agent lấy đúng mục đó, không liệt kê cả kho.</p>
-    <input class="search" id="q" type="search" placeholder="Lọc dự án, từ khóa, hoặc yêu cầu" />
-    ${catalogNote}
-    ${keywordNote}
-    <section class="diagram" aria-label="Mô hình agent">
-      <div class="hub"><span class="mark">po</span><div><strong>product-ops</strong><p>Cửa ngõ. Giao một agent con.</p></div></div>
-      <div class="stem"></div>
-      <div class="agents">${agents}</div>
-    </section>
-    <h2>PRD đã tổng hợp</h2>
-    <p class="lede">${formatNum(input.data.rows.length)} yêu cầu từ ${formatNum(input.data.sources.length)} nguồn. Chỉ prd-digest ghi bảng này.</p>
-    <div class="groups">${prdGroups || `<p class="note">Chưa có bảng PRD.</p>`}</div>
-    <h2>Dự án đã index</h2>
-    <p class="lede">${formatNum(input.data.projects.length)} thư mục repo. Index chạy GitNexus analyze và lấy từ khóa từ cụm code. Graph nằm ngoài thư mục repo. Chip xanh là cụm đó.</p>
-    <div class="index-bar">
-      <label><input type="checkbox" id="pick-visible" /> Chọn đang hiện</label>
-      <button type="button" id="index-selected" disabled>Index đã chọn</button>
-      <button type="button" id="index-all">Index toàn bộ</button>
-      <span class="status" id="index-status"></span>
+      ? `<p class="note">${formatNum(missingKeywords)} repo chưa analyze. Chọn repo rồi bấm Index, mỗi repo có thể mất vài phút.</p>`
+      : "",
+  ].join("");
+  const body = `<div class="wrap">
+    <header class="page-head">
+      <div>
+        <h1>Bản đồ agent, PRD và repo</h1>
+        <p class="lede">Chép @mã của một yêu cầu hay một repo, rồi dán vào hội thoại. Agent chỉ đọc đúng mục đó.</p>
+      </div>
+      <div class="actions"><a class="btn btn--primary" href="${escapeAttr(playgroundHref)}">Mở hội thoại</a></div>
+    </header>
+    <dl class="stats">
+      <div class="stat"><dt>Agent con</dt><dd>${formatNum(AGENTS.length)}</dd></div>
+      <div class="stat"><dt>Yêu cầu PRD</dt><dd>${formatNum(input.data.rows.length)}</dd></div>
+      <div class="stat"><dt>Nguồn PRD</dt><dd>${formatNum(input.data.sources.length)}</dd></div>
+      <div class="stat"><dt>Repo đã index</dt><dd>${formatNum(input.data.projects.length)}</dd></div>
+    </dl>
+    ${notes}
+    <div class="filter-bar">
+      <div class="field">
+        <label for="q">Lọc yêu cầu và repo</label>
+        <input class="input" id="q" type="search" placeholder="Tên repo, mã yêu cầu, từ khóa" autocomplete="off" />
+      </div>
+      <nav class="jump" aria-label="Trên trang này">
+        <a href="#agents">Agent</a><a href="#prd">PRD</a><a href="#repos">Repo</a>
+      </nav>
     </div>
-    <div class="projects">${projectCards || `<p class="note">Chưa index dự án nào.</p>`}</div>
-  </main>
-  <script>
-    document.addEventListener("click", (event) => {
-      const target = event.target instanceof Element ? event.target : null;
-      const link = target?.closest(".product-ops-nav a");
-      if (link) {
-        event.preventDefault();
-        if (link.href !== location.href) location.assign(link.href);
-        return;
+    <section class="block" id="agents" aria-labelledby="agents-h">
+      <div class="block-head"><h2 id="agents-h">Agent con</h2><p>product-ops nhận tin rồi giao cho đúng một agent con.</p></div>
+      <div class="flow panel">
+        <div class="hub"><span class="mark" aria-hidden="true">po</span><div><strong>product-ops</strong><p>Đọc yêu cầu, chọn agent con.</p></div></div>
+        <ul class="agents">${agents}</ul>
+      </div>
+    </section>
+    <section class="block" id="prd" aria-labelledby="prd-h">
+      <div class="block-head">
+        <div><h2 id="prd-h">Yêu cầu PRD</h2><p>${formatNum(input.data.rows.length)} yêu cầu, ${formatNum(input.data.savedPaths.length)} file markdown đã lưu.</p></div>
+        <a class="btn btn--sm" href="${escapeAttr(prdHref)}">Đọc file PRD</a>
+      </div>
+      <div class="docs">${prdGroups || `<p class="empty">Chưa có bảng PRD. Gửi link PRD trong hội thoại để prd-digest ghi bảng.</p>`}</div>
+      <p class="empty" id="prd-none" hidden>Không có yêu cầu nào khớp bộ lọc.</p>
+    </section>
+    <section class="block" id="repos" aria-labelledby="repos-h">
+      <div class="block-head"><div><h2 id="repos-h">Repo đã index</h2><p>Index chạy GitNexus analyze và lấy cụm chức năng từ code.</p></div></div>
+      <div class="index-bar panel">
+        <label class="check"><input type="checkbox" id="pick-visible" /> Chọn các repo đang hiện</label>
+        <div class="actions">
+          <button type="button" class="btn btn--primary" id="index-selected" disabled>Index repo đã chọn</button>
+          <button type="button" class="btn" id="index-all">Index toàn bộ</button>
+        </div>
+        <p class="index-status" id="index-status" role="status" aria-live="polite"></p>
+      </div>
+      <div class="repos">${projectCards || `<p class="empty">Chưa index repo nào. Nhờ agent trong hội thoại thêm checkout vào chỉ mục.</p>`}</div>
+      <p class="empty" id="repo-none" hidden>Không có repo nào khớp bộ lọc.</p>
+    </section>
+  </div>`;
+  return renderShell({
+    base,
+    active: "map",
+    title: "Bản đồ",
+    description: "Agent con, bảng PRD đã tổng hợp và các repo đã index của product-ops.",
+    body,
+    css: ATLAS_CSS,
+    script: atlasScript(mapApi),
+  });
+}
+
+const ATLAS_CSS = `
+.filter-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin-top: 32px; }
+.filter-bar .field { flex: 1 1 320px; max-width: 480px; }
+.jump { display: flex; gap: 4px; }
+.jump a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: var(--r-md); color: var(--ink-2); text-decoration: none; font-weight: 500; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+.jump a:hover { background: var(--surface); color: var(--ink); }
+.block { scroll-margin-top: 72px; }
+.flow { padding: 20px; display: grid; grid-template-columns: minmax(220px, 280px) 1fr; gap: 20px; align-items: center; }
+.hub { display: flex; gap: 12px; align-items: center; padding: 16px; border-radius: var(--r-lg); background: var(--tint-mint); border: 1px solid var(--line-2); position: relative; }
+.hub p, .agent p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+.agents { list-style: none; margin: 0; padding: 0 0 0 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; border-left: 1px solid var(--line-2); }
+.agent { padding: 14px 16px; border-radius: var(--r-lg); background: #fff; border: 1px solid var(--line); }
+.agent strong { font-family: var(--font-mono); font-size: 14px; font-weight: 500; }
+.agent-meta { display: inline-block; margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+.agent.writes { border-color: #b7cbff; background: var(--tint-sky); }
+.agent.writes .agent-meta { color: var(--accent); }
+.docs { display: grid; gap: 10px; }
+.doc { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+.doc summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 10px 6px 16px; cursor: pointer; list-style: none; border-radius: var(--r-lg); }
+.doc summary::-webkit-details-marker { display: none; }
+.doc summary strong { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.doc summary:hover { background: #f7f9fc; }
+.chev { width: 8px; height: 8px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform 150ms var(--ease); flex: none; }
+.doc[open] .chev { transform: rotate(45deg); }
+.doc-body { padding: 0 16px 8px; border-top: 1px solid var(--line); }
+.doc-body h3 { margin: 18px 0 4px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.reqs { list-style: none; margin: 0; padding: 0; }
+.req { display: grid; grid-template-columns: 200px minmax(0, 1fr) auto; grid-template-areas: "id text del" "id links del"; gap: 6px 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.reqs .req:last-child { border-bottom: 0; }
+.req-id { grid-area: id; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.req-text { grid-area: text; margin: 0; line-height: 1.6; }
+.req-links { grid-area: links; display: flex; flex-wrap: wrap; gap: 6px; }
+.req-links:empty { display: none; }
+.req-del { grid-area: del; }
+.index-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 16px; margin-bottom: 14px; }
+.index-status { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 14px; }
+.index-status:empty { display: none; }
+.repos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 12px; align-items: start; }
+.repo { padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.repo-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.repo-name { min-height: 36px; color: var(--ink); font-size: 16px; font-weight: 500; min-width: 0; }
+.repo-name span { overflow-wrap: anywhere; }
+.repo-actions { display: flex; gap: 4px; align-items: center; flex: none; }
+.repo-path { margin: 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.repo-traits { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 0; color: var(--muted); font-size: 13px; }
+.repo-traits span + span::before { content: "·"; margin: 0 8px; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.repo-prd { padding-top: 10px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.repo-label { color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.muted-line { margin: 0; color: var(--muted); font-size: 14px; }
+@media (min-width: 1024px) {
+  .filter-bar { position: sticky; top: 0; z-index: 10; margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); padding: 12px var(--gutter); background: rgba(255,255,255,.94); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+}
+@media (max-width: 1023px) {
+  .flow { grid-template-columns: 1fr; }
+  .agents { padding: 16px 0 0; border-left: 0; border-top: 1px solid var(--line-2); }
+}
+@media (max-width: 640px) {
+  .agents { grid-template-columns: 1fr; }
+  .req { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "id del" "text text" "links links"; }
+  .req-id { flex-direction: row; align-items: center; flex-wrap: wrap; }
+  .jump { width: 100%; }
+  .jump a { flex: 1; justify-content: center; background: var(--surface); }
+}
+`;
+
+function atlasScript(mapApi: string): string {
+  return `
+(() => {
+  const mapApi = ${JSON.stringify(mapApi)};
+  const toast = (message, tone) => window.poToast(message, tone);
+  document.addEventListener("click", (event) => {
+    const remove = event.target instanceof Element ? event.target.closest("[data-remove]") : null;
+    if (!(remove instanceof HTMLButtonElement)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const kind = remove.dataset.remove || "";
+    const id = remove.dataset.id || "";
+    const label = remove.dataset.label || id;
+    const message = kind === "project"
+      ? "Xóa " + label + " khỏi chỉ mục? Checkout trên máy vẫn giữ nguyên."
+      : kind === "prd-doc"
+        ? "Xóa tài liệu «" + label + "» cùng mọi yêu cầu và nguyên văn đã lưu?"
+        : "Xóa yêu cầu " + label + " khỏi bảng PRD?";
+    if (!window.confirm(message)) return;
+    remove.disabled = true;
+    fetch(mapApi + "/remove/" + kind, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id }),
+    }).then(async (response) => {
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload && payload.error ? payload.error : "Không xóa được.");
+      toast("Đã xóa " + label + ".", "ok");
+      setTimeout(() => location.reload(), 600);
+    }).catch((error) => {
+      remove.disabled = false;
+      toast(error instanceof Error ? error.message : "Không xóa được.", "bad");
+    });
+  }, true);
+
+  const prdNone = document.getElementById("prd-none");
+  const repoNone = document.getElementById("repo-none");
+  document.getElementById("q")?.addEventListener("input", (event) => {
+    const q = event.target instanceof HTMLInputElement ? event.target.value.trim().toLowerCase() : "";
+    for (const node of document.querySelectorAll("[data-text]")) {
+      if (node instanceof HTMLElement) node.hidden = q !== "" && !(node.dataset.text || "").includes(q);
+    }
+    let docs = 0;
+    for (const doc of document.querySelectorAll("details.doc")) {
+      const visible = [...doc.querySelectorAll("[data-text]")].some((node) => node instanceof HTMLElement && !node.hidden);
+      if (doc instanceof HTMLDetailsElement) {
+        doc.hidden = q !== "" && !visible;
+        if (q !== "" && visible) doc.open = true;
+        if (!doc.hidden) docs += 1;
       }
-      const remove = target?.closest("[data-remove]");
-      if (remove instanceof HTMLButtonElement) {
-        event.preventDefault();
-        const kind = remove.dataset.remove || "";
-        const id = remove.dataset.id || "";
-        const label = remove.dataset.label || id;
-        const message = kind === "project"
-          ? "Xóa " + label + " khỏi chỉ mục? Checkout trên máy vẫn còn."
-          : "Xóa @" + label + " khỏi bảng PRD đã lưu?";
-        if (!window.confirm(message)) return;
-        remove.disabled = true;
-        fetch(${JSON.stringify(`${input.playgroundBase}/v1/channels/map`)} + "/remove/" + kind, {
+    }
+    const repos = [...document.querySelectorAll(".repo")].filter((node) => node instanceof HTMLElement && !node.hidden).length;
+    if (prdNone) prdNone.hidden = !(q !== "" && docs === 0 && document.querySelector("details.doc"));
+    if (repoNone) repoNone.hidden = !(q !== "" && repos === 0 && document.querySelector(".repo"));
+    syncIndexButton();
+  });
+
+  const selectedButton = document.getElementById("index-selected");
+  const allButton = document.getElementById("index-all");
+  const status = document.getElementById("index-status");
+  const pickVisible = document.getElementById("pick-visible");
+  const picks = () => [...document.querySelectorAll("[data-pick]")].filter((node) => node instanceof HTMLInputElement);
+  const visiblePicks = () => picks().filter((node) => !node.closest(".repo")?.hidden);
+  function syncIndexButton() {
+    const count = picks().filter((node) => node.checked).length;
+    if (selectedButton instanceof HTMLButtonElement) {
+      selectedButton.disabled = count === 0;
+      selectedButton.textContent = count === 0 ? "Index repo đã chọn" : "Index " + count + " repo đã chọn";
+    }
+  }
+  document.addEventListener("change", (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    if (target === pickVisible) for (const node of visiblePicks()) node.checked = target.checked;
+    if (target.dataset.pick !== undefined || target === pickVisible) syncIndexButton();
+  });
+  async function runIndex(ids) {
+    if (!(status instanceof HTMLElement) || ids.length === 0) return;
+    if (selectedButton instanceof HTMLButtonElement) selectedButton.disabled = true;
+    if (allButton instanceof HTMLButtonElement) allButton.disabled = true;
+    let indexed = 0;
+    let graphed = 0;
+    let missing = 0;
+    const failed = [];
+    for (let i = 0; i < ids.length; i += 1) {
+      status.textContent = "Đang analyze " + (i + 1) + "/" + ids.length + ". Mỗi repo có thể mất vài phút.";
+      try {
+        const response = await fetch(mapApi + "/index", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id }),
-        }).then(async (response) => {
-          const payload = await response.json().catch(() => null);
-          if (!response.ok) throw new Error(payload && payload.error ? payload.error : "Không xóa được.");
-          location.reload();
-        }).catch((error) => {
-          remove.disabled = false;
-          window.alert(error instanceof Error ? error.message : "Không xóa được.");
+          body: JSON.stringify({ ids: [ids[i]] }),
         });
-        return;
+        const payload = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(payload && payload.error ? payload.error : "Không index được.");
+        indexed += payload && payload.indexed ? payload.indexed : 0;
+        graphed += payload && payload.graphed ? payload.graphed : 0;
+        missing += payload && Array.isArray(payload.missing) ? payload.missing.length : 0;
+        if (payload && Array.isArray(payload.failed)) failed.push(...payload.failed);
+      } catch (error) {
+        failed.push(error instanceof Error ? error.message : "Không index được.");
       }
-      const button = target?.closest("[data-mention]");
-      if (!button || !(button instanceof HTMLButtonElement)) return;
-      const mention = button.dataset.mention || "";
-      navigator.clipboard.writeText(mention).then(() => {
-        button.classList.add("copied");
-        window.setTimeout(() => button.classList.remove("copied"), 1200);
-      });
-    }, true);
-    document.querySelector("#q")?.addEventListener("input", (event) => {
-      const q = event.target instanceof HTMLInputElement ? event.target.value.trim().toLowerCase() : "";
-      for (const node of document.querySelectorAll("[data-text]")) {
-        const text = node instanceof HTMLElement ? node.dataset.text || "" : "";
-        if (node instanceof HTMLElement) node.hidden = q !== "" && !text.includes(q);
-      }
-      for (const group of document.querySelectorAll("details.group")) {
-        const visible = [...group.querySelectorAll("[data-text]")].some((node) => node instanceof HTMLElement && !node.hidden);
-        if (group instanceof HTMLElement) group.hidden = q !== "" && !visible;
-      }
+    }
+    const failNote = failed.length > 0 ? " Lỗi " + failed.length + ": " + failed[0] : "";
+    status.textContent = "Đã analyze " + indexed + " repo, " + graphed + " repo có cụm chức năng" + (missing > 0 ? ", " + missing + " thư mục không còn." : ".") + failNote;
+    if (indexed > 0) setTimeout(() => location.reload(), 1200);
+    else {
       syncIndexButton();
-    });
-    const mapApi = ${JSON.stringify(`${input.playgroundBase}/v1/channels/map`)};
-    const selectedButton = document.querySelector("#index-selected");
-    const allButton = document.querySelector("#index-all");
-    const status = document.querySelector("#index-status");
-    const pickVisible = document.querySelector("#pick-visible");
-    const picks = () => [...document.querySelectorAll("[data-pick]")].filter((node) => node instanceof HTMLInputElement);
-    const visiblePicks = () => picks().filter((node) => node.closest("[data-text]") instanceof HTMLElement && !node.closest("[data-text]")?.hidden);
-    function syncIndexButton() {
-      const count = picks().filter((node) => node.checked).length;
-      if (selectedButton instanceof HTMLButtonElement) selectedButton.disabled = count === 0;
-      if (selectedButton instanceof HTMLButtonElement) selectedButton.textContent = count === 0 ? "Index đã chọn" : "Index đã chọn (" + count + ")";
+      if (allButton instanceof HTMLButtonElement) allButton.disabled = false;
     }
-    document.addEventListener("change", (event) => {
-      const target = event.target;
-      if (!(target instanceof HTMLInputElement)) return;
-      if (target === pickVisible) {
-        for (const node of visiblePicks()) node.checked = target.checked;
-      }
-      if (target.dataset.pick !== undefined || target === pickVisible) syncIndexButton();
-    });
-    async function runIndex(ids) {
-      if (!(status instanceof HTMLElement) || ids.length === 0) return;
-      if (selectedButton instanceof HTMLButtonElement) selectedButton.disabled = true;
-      if (allButton instanceof HTMLButtonElement) allButton.disabled = true;
-      let indexed = 0;
-      let graphed = 0;
-      let missing = 0;
-      const failed = [];
-      for (let i = 0; i < ids.length; i += 1) {
-        status.textContent = "Đang analyze " + (i + 1) + "/" + ids.length + ". Có thể mất nhiều phút.";
-        try {
-          const response = await fetch(mapApi + "/index", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ ids: [ids[i]] }),
-          });
-          const payload = await response.json().catch(() => null);
-          if (!response.ok) throw new Error(payload && payload.error ? payload.error : "Không index được.");
-          indexed += payload && payload.indexed ? payload.indexed : 0;
-          graphed += payload && payload.graphed ? payload.graphed : 0;
-          missing += payload && Array.isArray(payload.missing) ? payload.missing.length : 0;
-          if (payload && Array.isArray(payload.failed)) failed.push(...payload.failed);
-        } catch (error) {
-          failed.push(error instanceof Error ? error.message : "Không index được.");
-        }
-      }
-      const failNote = failed.length > 0 ? " Lỗi " + failed.length + ": " + failed[0] : "";
-      status.textContent = "Đã analyze " + indexed + ". Có cụm " + graphed + (missing > 0 ? ". Không thấy " + missing + " thư mục." : ".") + failNote;
-      if (indexed > 0) window.setTimeout(() => location.reload(), 1200);
-      else {
-        syncIndexButton();
-        if (allButton instanceof HTMLButtonElement) allButton.disabled = false;
-      }
-    }
-    selectedButton?.addEventListener("click", () => {
-      const ids = picks().filter((node) => node.checked).map((node) => node.value);
-      if (ids.length === 0) return;
-      runIndex(ids);
-    });
-    allButton?.addEventListener("click", () => {
-      runIndex(picks().map((node) => node.value));
-    });
-  </script>
-</body>
-</html>`;
+  }
+  selectedButton?.addEventListener("click", () => runIndex(picks().filter((node) => node.checked).map((node) => node.value)));
+  allButton?.addEventListener("click", () => {
+    if (window.confirm("Index toàn bộ " + picks().length + " repo? Có thể mất nhiều phút.")) runIndex(picks().map((node) => node.value));
+  });
+})();
+`;
 }
 
 function linkRows(rows: readonly PrdRow[], projects: readonly AtlasProject[]): Map<string, AtlasProject[]> {
@@ -404,19 +445,6 @@ function linkRows(rows: readonly PrdRow[], projects: readonly AtlasProject[]): M
     links.set(row.id, matched);
   }
   return links;
-}
-
-function groupRows(rows: readonly PrdRow[]): { source: string; rows: PrdRow[] }[] {
-  const groups: { source: string; rows: PrdRow[] }[] = [];
-  for (const row of rows) {
-    const current = groups[groups.length - 1];
-    if (current !== undefined && current.source === row.source) {
-      current.rows.push(row);
-      continue;
-    }
-    groups.push({ source: row.source, rows: [row] });
-  }
-  return groups;
 }
 
 function remoteHost(remote: string): string {
@@ -431,10 +459,10 @@ function remoteHost(remote: string): string {
 }
 
 function statusClass(status: string): string {
-  if (status === "chưa làm") return "todo";
-  if (status === "một phần") return "part";
-  if (status === "") return "open";
-  return "done";
+  if (status === "chưa làm") return "bad";
+  if (status === "một phần") return "warn";
+  if (status === "") return "";
+  return "ok";
 }
 
 function formatNum(value: number): string {
@@ -447,24 +475,22 @@ function formatTime(value: string): string {
   return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(date);
 }
 
-function chatIcon(): string {
-  return `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11a1 1 0 0 1 1 1V10a1 1 0 0 1-1 1H6.8L3.5 13.2V11h-1a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
-}
-
-function tokenIcon(): string {
-  return `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 6.2h6M5 8.5h4.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
-}
-
-function mapIcon(): string {
-  return `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5 6 2.2l4 1.6 3.5-1.3v10.1L10 14l-4-1.6-3.5 1.3V3.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6 2.2v10.2M10 3.8v10.2" stroke="currentColor" stroke-width="1.4"/></svg>`;
-}
-
-function escapeText(value: string): string {
-  return value.replace(/[&<>]/g, (char) => (char === "&" ? "&amp;" : char === "<" ? "&lt;" : "&gt;"));
-}
-
-function escapeAttr(value: string): string {
-  return escapeText(value).replace(/"/g, "&quot;");
+function savedFileLinks(prdHref: string, saved: ReadonlySet<string>, row: PrdRow): string {
+  const itemPath = prdItemPath(row.id);
+  const file =
+    itemPath !== undefined && saved.has(itemPath)
+      ? `<a class="tag" href="${escapeAttr(`${prdHref}?file=${encodeURIComponent(itemPath)}`)}">File</a>`
+      : "";
+  const langs = row.passages
+    .filter((passage) => passage.path !== "" && saved.has(passage.path))
+    .map((passage) => `<a class="tag" href="${escapeAttr(`${prdHref}?file=${encodeURIComponent(passage.path)}`)}">${escapeText(passage.lang)}</a>`)
+    .join("");
+  const pagePath = row.link === "" ? undefined : prdPageIndexPath(row.link);
+  const page =
+    pagePath !== undefined && saved.has(pagePath)
+      ? `<a class="tag" href="${escapeAttr(`${prdHref}?file=${encodeURIComponent(pagePath)}`)}">Trang</a>`
+      : "";
+  return `${file}${langs}${page}`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

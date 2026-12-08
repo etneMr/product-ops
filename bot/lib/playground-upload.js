@@ -2,6 +2,10 @@
   if (window.__productOpsUpload) return;
   window.__productOpsUpload = true;
 
+  try {
+    if (!localStorage.getItem("agent-serve.playground.theme")) localStorage.setItem("agent-serve.playground.theme", "light");
+  } catch {}
+
   const MAX_IMAGES = 3;
   const MAX_BYTES = 1_500_000;
   const pending = [];
@@ -57,6 +61,10 @@
       padding: 0;
     }
     #product-ops-upload [data-status] { opacity: 0.8; }
+    html[data-theme="cursor-light"] #product-ops-upload { color: #4e5969; }
+    html[data-theme="cursor-light"] #product-ops-upload button[data-pick] { border-color: #d0d3d9; background: #fff; }
+    html[data-theme="cursor-light"] #product-ops-upload button[data-pick]:hover { border-color: #3370ff; color: #3370ff; }
+    html[data-theme="cursor-light"] #product-ops-upload figure button { background: #1f2329; }
   `;
   document.documentElement.append(style, host);
   mountNav();
@@ -171,6 +179,10 @@
       #product-ops-mentions button strong { font-weight: 650; }
       #product-ops-mentions button span { color: #8b95a1; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       #product-ops-mentions button.active, #product-ops-mentions button:hover { background: #1c3044; }
+      html[data-theme="cursor-light"] #product-ops-mentions { border-color: #e5e6eb; background: #fff; box-shadow: 0 6px 20px rgba(31,35,41,.1); }
+      html[data-theme="cursor-light"] #product-ops-mentions button { color: #1f2329; }
+      html[data-theme="cursor-light"] #product-ops-mentions button span { color: #646a73; }
+      html[data-theme="cursor-light"] #product-ops-mentions button.active, html[data-theme="cursor-light"] #product-ops-mentions button:hover { background: #e8efff; }
     `;
     document.head.append(mentionStyle);
     document.body.append(popup);
@@ -313,19 +325,44 @@
     const chat = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11a1 1 0 0 1 1 1V10a1 1 0 0 1-1 1H6.8L3.5 13.2V11h-1a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
     const token = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 6.2h6M5 8.5h4.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
     const map = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5 6 2.2l4 1.6 3.5-1.3v10.1L10 14l-4-1.6-3.5 1.3V3.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6 2.2v10.2M10 3.8v10.2" stroke="currentColor" stroke-width="1.4"/></svg>`;
-    nav.innerHTML = `<div class="brand"><span class="mark">po</span><span>product-ops</span></div><div class="section">Điều hướng</div><a class="active" href="${base}/playground">${chat}Hội thoại</a><a href="${base}/v1/channels/usage/board/tokens">${token}Token</a><a href="${base}/v1/channels/map/board/atlas">${map}Bản đồ</a>`;
+    const doc = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.2h5.2L12.8 6v7.8H4V2.2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M9.1 2.5V6H12.6M6 8.6h4M6 11h2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const botIds = ["find-bug", "check-bug", "summarize-report", "prd-digest", "lark-relay"];
+    const botHtml = botIds.map((id) => {
+      const inner = `<span class="bot-dot" aria-hidden="true"></span><span class="bot-name">${id}</span><span class="bot-state">Rảnh</span>`;
+      const row = id === "lark-relay"
+        ? `<a class="bot" href="${base}/v1/channels/lark-relay/board/status" data-bot="${id}" data-state="free">${inner}</a>`
+        : `<div class="bot" data-bot="${id}" data-state="free">${inner}</div>`;
+      return `<li>${row}</li>`;
+    }).join("");
+    nav.innerHTML = `<a class="brand" href="${base}/v1/channels/map/board/atlas"><span class="mark" aria-hidden="true">po</span><span>product-ops</span></a><p class="side-label">Agent</p><ul class="bot-list" data-bots="${base}/v1/channels/map/bots">${botHtml}</ul><nav class="side-foot" aria-label="Điều hướng chính"><a aria-current="page" href="${base}/playground"><span class="app-ico" style="--tone:#3370ff">${chat}</span><span>Playground</span></a><a href="${base}/v1/channels/map/board/atlas"><span class="app-ico" style="--tone:#14a38b">${map}</span><span>Bản đồ</span></a><a href="${base}/v1/channels/map/board/prd"><span class="app-ico" style="--tone:#f07c13">${doc}</span><span>PRD</span></a><a href="${base}/v1/channels/usage/board/tokens"><span class="app-ico" style="--tone:#2f9e44">${token}</span><span>Token</span></a></nav>`;
+    watchBots(nav);
+    const font = document.createElement("link");
+    font.rel = "stylesheet";
+    font.href = "https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap";
+    document.head.append(font);
     const navStyle = document.createElement("style");
     navStyle.textContent = `
       body { display: flex; min-height: 100vh; margin: 0; }
       #root { flex: 1; min-width: 0; height: 100vh; }
-      .product-ops-nav { width: 232px; flex: none; box-sizing: border-box; height: 100vh; padding: 22px 14px; background: #10141a; border-right: 1px solid rgba(255,255,255,.06); color: #e8edf2; font: 14px/1.5 "Segoe UI", ui-sans-serif, system-ui, sans-serif; }
-      .product-ops-nav .brand { display: flex; align-items: center; gap: 10px; margin: 0 8px 22px; font-weight: 650; }
-      .product-ops-nav .mark { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: #d7e4f5; color: #10141a; font-size: 12px; font-weight: 750; }
-      .product-ops-nav .section { margin: 0 10px 8px; color: #7d8794; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
-      .product-ops-nav a { display: flex; align-items: center; gap: 10px; margin-top: 2px; padding: 9px 10px; border-radius: 10px; color: #c5ced6; text-decoration: none; }
-      .product-ops-nav a svg { width: 16px; height: 16px; flex: none; }
-      .product-ops-nav a:hover { background: rgba(255,255,255,.04); color: #fff; }
-      .product-ops-nav a.active { background: #1c2430; color: #fff; }
+      .product-ops-nav { width: 280px; flex: none; box-sizing: border-box; height: 100vh; padding: 16px 12px 12px; display: flex; flex-direction: column; background: #f7f8fa; border-right: 1px solid #e5e6eb; color: #1f2329; font: 400 14px/1.5 "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif; }
+      .product-ops-nav .brand { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 8px; margin-bottom: 20px; color: #1f2329; text-decoration: none; font-size: 15px; font-weight: 600; }
+      .product-ops-nav .mark { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: #3370ff; color: #fff; font-size: 12px; font-weight: 700; }
+      .product-ops-nav .side-label { margin: 0 0 8px; padding: 0 8px; color: #646a73; font-size: 12px; font-weight: 500; }
+      .product-ops-nav .bot-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+      .product-ops-nav .bot { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 34px; padding: 0 8px; border-radius: 6px; color: #1f2329; text-decoration: none; font-size: 13px; }
+      .product-ops-nav .bot-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .product-ops-nav .bot-dot { width: 8px; height: 8px; border-radius: 99px; background: #c3c6cc; }
+      .product-ops-nav .bot-state { color: #646a73; font-size: 12px; }
+      .product-ops-nav .bot[data-state="running"] .bot-dot { background: #1f8a3a; box-shadow: 0 0 0 3px #e8f7ec; }
+      .product-ops-nav .bot[data-state="running"] .bot-state { color: #1f8a3a; font-weight: 500; }
+      .product-ops-nav a.bot:hover { background: #eff0f1; }
+      .product-ops-nav .side-foot { margin-top: auto; padding-top: 12px; display: grid; gap: 2px; border-top: 1px solid #e5e6eb; }
+      .product-ops-nav nav a { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 8px; border-radius: 6px; color: #1f2329; text-decoration: none; transition: background-color 150ms; }
+      .product-ops-nav .app-ico { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 5px; background: var(--tone); color: #fff; }
+      .product-ops-nav .app-ico svg { width: 13px; height: 13px; }
+      .product-ops-nav nav a:hover { background: #eff0f1; }
+      .product-ops-nav nav a[aria-current="page"] { background: #e6e8eb; font-weight: 500; }
+      .product-ops-nav a:focus-visible { outline: 2px solid #3370ff; outline-offset: 2px; }
     `;
     document.head.append(navStyle);
     document.body.prepend(nav);
@@ -336,6 +373,31 @@
       event.stopImmediatePropagation();
       if (link.href !== location.href) location.assign(link.href);
     }, true);
+  }
+
+  function watchBots(nav) {
+    const bots = nav.querySelector(".bot-list");
+    if (!(bots instanceof HTMLElement) || !bots.dataset.bots) return;
+    const paint = (rows) => {
+      if (!Array.isArray(rows)) return;
+      const byId = new Map(rows.map((row) => [row && row.id, row && row.state]));
+      for (const el of bots.querySelectorAll("[data-bot]")) {
+        const on = byId.get(el.dataset.bot) === "running";
+        el.dataset.state = on ? "running" : "free";
+        const label = el.querySelector(".bot-state");
+        if (label) label.textContent = on ? "Đang chạy" : "Rảnh";
+      }
+    };
+    const load = async () => {
+      try {
+        const res = await fetch(bots.dataset.bots, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        paint(data.bots);
+      } catch {}
+    };
+    load();
+    setInterval(() => { if (!document.hidden) load(); }, 4000);
   }
 
   function inPrompt(target) {

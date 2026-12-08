@@ -3,6 +3,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
+import { escapeAttr, escapeText, refreshIcon, renderShell } from "./ui-shell";
 
 const SESSION_KEY = "usage/session/";
 const IDS_KEY = "usage/ids";
@@ -151,146 +152,169 @@ export function renderUsagePage(input: {
 }): string {
   const sum = input.rows.reduce<UsageTotals>((acc, row) => addTotals(acc, row), emptyTotals());
   const charged = cursorCharge(sum);
+  const turns = input.rows.reduce((n, row) => n + row.turns, 0);
+  const showWrite = sum.cacheWriteTokens > 0;
+  const showReasoning = sum.reasoningTokens > 0;
+  const numCell = (label: string, value: number, show = true) =>
+    show ? `<td class="num" data-label="${label}" data-sort="${value}">${formatNum(value)}</td>` : "";
   const body = input.rows
     .map((row) => {
       const label = row.title || row.preview || row.sessionId;
       const href = `${input.playgroundBase}/playground?sessionId=${encodeURIComponent(row.sessionId)}`;
       const charge = cursorCharge(row);
-      return `<tr>
-        <td class="talk">
-          <a href="${escapeAttr(href)}">${escapeText(label)}</a>
-          <div class="meta">${escapeText(row.sessionId)}</div>
-        </td>
-        <td class="num charge">${formatUsd(charge.usd)}<span class="split">${formatNum(charge.freshInputTokens)} input · ${formatNum(charge.cacheReadTokens)} cache · ${formatNum(charge.outputTokens)} output</span></td>
-        <td>${escapeText(row.channelId || "—")}</td>
-        <td><span class="pill ${escapeAttr(row.purpose)}">${escapeText(row.purpose || "—")}</span></td>
-        <td class="num">${formatNum(row.turns)}</td>
-        <td class="num">${formatNum(row.inputTokens)}</td>
-        <td class="num">${formatNum(row.outputTokens)}</td>
-        <td class="num">${formatNum(row.cacheReadTokens)}</td>
-        <td class="num">${formatNum(row.cacheWriteTokens)}</td>
-        <td class="num">${formatNum(row.reasoningTokens)}</td>
-        <td class="when">${escapeText(formatTime(row.updatedAt))}</td>
+      const text = `${label} ${row.sessionId} ${row.channelId} ${row.purpose}`.toLowerCase();
+      const purpose = row.purpose === "live" ? "ok" : row.purpose === "eval" ? "warn" : "";
+      return `<tr data-text="${escapeAttr(text)}">
+        <td class="talk"><a href="${escapeAttr(href)}" title="${escapeAttr(label)}">${escapeText(shorten(label, 80))}</a><span class="meta mono">${escapeText(row.sessionId)}</span></td>
+        <td class="num charge" data-label="Cursor trừ" data-sort="${charge.usd}">${formatUsd(charge.usd)}</td>
+        <td data-label="Kênh">${escapeText(row.channelId || "—")}</td>
+        <td data-label="Loại">${row.purpose === "" ? "—" : `<span class="pill ${purpose}">${escapeText(row.purpose)}</span>`}</td>
+        ${numCell("Lượt", row.turns)}${numCell("Input", row.inputTokens)}${numCell("Output", row.outputTokens)}${numCell("Cache đọc", row.cacheReadTokens)}
+        ${numCell("Cache ghi", row.cacheWriteTokens, showWrite)}${numCell("Reasoning", row.reasoningTokens, showReasoning)}
+        <td class="when" data-label="Cập nhật" data-sort="${escapeAttr(row.updatedAt)}">${escapeText(formatTime(row.updatedAt))}</td>
       </tr>`;
     })
     .join("");
-  const empty = input.rows.length === 0 ? `<p class="empty">Chưa có hội thoại nào ghi nhận token.</p>` : "";
-  const playgroundHref = `${input.playgroundBase}/playground`;
-  const tokenHref = input.rebuildHref.replace(/\?.*$/, "");
-  const mapHref = `${input.playgroundBase}/v1/channels/map/board/atlas`;
-  return `<!doctype html>
-<html lang="vi">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Token theo hội thoại</title>
-  <style>
-    :root { color-scheme: dark; }
-    * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; display: flex; font: 14px/1.5 "Segoe UI", ui-sans-serif, system-ui, sans-serif; background: #0c0f13; color: #e8edf2; }
-    .product-ops-nav { width: 232px; flex: none; height: 100vh; position: sticky; top: 0; padding: 22px 14px; background: #10141a; border-right: 1px solid rgba(255,255,255,.06); }
-    .product-ops-nav .brand { display: flex; align-items: center; gap: 10px; margin: 0 8px 22px; font-weight: 650; letter-spacing: -.01em; }
-    .product-ops-nav .mark { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: #d7e4f5; color: #10141a; font-size: 12px; font-weight: 750; }
-    .product-ops-nav .section { margin: 0 10px 8px; color: #7d8794; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
-    .product-ops-nav a { display: flex; align-items: center; gap: 10px; margin-top: 2px; padding: 9px 10px; border-radius: 10px; color: #c5ced6; text-decoration: none; }
-    .product-ops-nav a svg { width: 16px; height: 16px; flex: none; }
-    .product-ops-nav a:hover { background: rgba(255,255,255,.04); color: #fff; }
-    .product-ops-nav a.active { background: #1c2430; color: #fff; }
-    main { flex: 1; min-width: 0; padding: 28px 32px 40px; }
-    .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
-    h1 { font-size: 26px; line-height: 1.2; margin: 0; letter-spacing: -.03em; }
-    .lede { max-width: 760px; margin: 8px 0 0; color: #8b95a1; }
-    .refresh { flex: none; border: 1px solid rgba(255,255,255,.1); background: #171c23; color: #e8edf2; text-decoration: none; border-radius: 999px; padding: 8px 14px; }
-    .refresh:hover { background: #222833; }
-    .stats { display: grid; grid-template-columns: 1.35fr repeat(3, minmax(0, 1fr)); gap: 12px; margin: 22px 0; }
-    .stat { background: #141920; border: 1px solid rgba(255,255,255,.06); border-radius: 14px; padding: 14px 16px; }
-    .stat span { display: block; color: #8b95a1; font-size: 12px; }
-    .stat strong { display: block; margin-top: 6px; font-size: 22px; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-    .stat.charge { background: #1c2836; border-color: #8fb4e8; }
-    .stat.charge span { color: #b7cbe4; }
-    .stat.charge strong { color: #f4f8fc; }
-    .panel { background: #141920; border: 1px solid rgba(255,255,255,.06); border-radius: 16px; overflow: auto; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { padding: 12px 14px; border-bottom: 1px solid rgba(255,255,255,.05); text-align: left; vertical-align: top; }
-    th { color: #8b95a1; font-size: 12px; font-weight: 600; background: #12171d; position: sticky; top: 0; }
-    tbody tr:hover { background: rgba(255,255,255,.025); }
-    tfoot td { color: #d5dde6; background: #12171d; }
-    .talk a { color: #e8edf2; text-decoration: none; display: block; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .talk a:hover { color: #9ec0ee; }
-    .num { text-align: right; font-variant-numeric: tabular-nums; color: #c5ced6; }
-    .charge { background: rgba(143, 180, 232, .1); color: #f4f8fc; font-weight: 650; }
-    th.charge { color: #d7e4f5; }
-    .split { display: block; margin-top: 3px; color: #8b95a1; font-size: 12px; font-weight: 400; }
-    .when { color: #8b95a1; white-space: nowrap; }
-    .meta { color: #6f7884; font-size: 12px; margin-top: 3px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .pill { display: inline-block; border-radius: 999px; padding: 2px 8px; background: #222833; color: #c5ced6; font-size: 12px; }
-    .pill.live { background: #173026; color: #b7e4c7; }
-    .pill.eval { background: #332915; color: #f0d7a2; }
-    .empty { margin: 8px 0 0; color: #8b95a1; }
-    @media (max-width: 980px) { .stats { grid-template-columns: 1fr 1fr; } .stat.charge { grid-column: 1 / -1; } }
-  </style>
-</head>
-<body>
-  <aside class="product-ops-nav">
-    <div class="brand"><span class="mark">po</span><span>product-ops</span></div>
-    <div class="section">Điều hướng</div>
-    <a href="${escapeAttr(playgroundHref)}">${chatIcon()}Hội thoại</a>
-    <a class="active" href="${escapeAttr(tokenHref)}">${tokenIcon()}Token</a>
-    <a href="${escapeAttr(mapHref)}">${mapIcon()}Bản đồ</a>
-  </aside>
-  <main>
-    <div class="head">
+  const sortHead = (label: string, kind: "num" | "text", extra = "") =>
+    `<th class="${kind === "num" ? "num" : ""}${extra}" aria-sort="none" data-kind="${kind}"><button type="button" class="sort">${escapeText(label)}<span class="arrow" aria-hidden="true"></span></button></th>`;
+  const footNum = (value: number, show = true) => (show ? `<td class="num">${formatNum(value)}</td>` : "");
+  const table =
+    input.rows.length === 0
+      ? `<p class="empty">Chưa có hội thoại nào ghi nhận token. Mở hội thoại và gửi một tin, rồi quay lại đây.</p>`
+      : `<div class="table-scroll">
+      <table class="data" id="usage">
+        <thead><tr>
+          <th>Hội thoại</th>${sortHead("Cursor trừ", "num", " charge")}<th>Kênh</th><th>Loại</th>
+          ${sortHead("Lượt", "num")}${sortHead("Input", "num")}${sortHead("Output", "num")}${sortHead("Cache đọc", "num")}
+          ${showWrite ? sortHead("Cache ghi", "num") : ""}${showReasoning ? sortHead("Reasoning", "num") : ""}${sortHead("Cập nhật", "text")}
+        </tr></thead>
+        <tbody>${body}</tbody>
+        <tfoot><tr>
+          <td class="talk">Tổng ${formatNum(input.rows.length)} hội thoại</td>
+          <td class="num charge" data-label="Cursor trừ">${formatUsd(charged.usd)}</td>
+          <td class="blank"></td><td class="blank"></td>
+          ${footNum(turns)}${footNum(sum.inputTokens)}${footNum(sum.outputTokens)}${footNum(sum.cacheReadTokens)}
+          ${footNum(sum.cacheWriteTokens, showWrite)}${footNum(sum.reasoningTokens, showReasoning)}
+          <td class="blank"></td>
+        </tr></tfoot>
+      </table>
+    </div>`;
+  const page = `<div class="wrap">
+    <header class="page-head">
       <div>
         <h1>Token theo hội thoại</h1>
-        <p class="lede">Cột được tô là khoản Cursor trừ trên Grok 4.7 Fast: input chưa nằm trong cache ($4/1M), cache đọc ($1/1M) và output ($12/1M). Input trong log đã gồm phần cache đọc, nên cache không bị cộng thêm một lần. Reasoning nằm trong output. Cache ghi không có đơn giá trên model này. Lượt có input trên 256 nghìn token dùng đơn giá Fast 500k.</p>
+        <p class="lede">Cursor trừ ${formatUsd(charged.usd)} cho ${formatNum(input.rows.length)} hội thoại, ${formatNum(turns)} lượt trên Grok 4.7 Fast.</p>
       </div>
-      <a class="refresh" href="${escapeAttr(input.rebuildHref)}">Quét lại</a>
-    </div>
-    <section class="stats">
-      <div class="stat charge"><span>Cursor trừ · Grok 4.7 Fast</span><strong>${formatUsd(charged.usd)}</strong></div>
-      <div class="stat"><span>Input bị trừ</span><strong>${formatNum(charged.freshInputTokens)}</strong></div>
-      <div class="stat"><span>Cache đọc bị trừ</span><strong>${formatNum(charged.cacheReadTokens)}</strong></div>
-      <div class="stat"><span>Output bị trừ</span><strong>${formatNum(charged.outputTokens)}</strong></div>
+      <div class="actions"><a class="btn" href="${escapeAttr(input.rebuildHref)}">${refreshIcon()}Quét lại log</a></div>
+    </header>
+    <dl class="stats">
+      <div class="stat lead"><dt>Cursor trừ</dt><dd class="value">${formatUsd(charged.usd)}</dd></div>
+      <div class="stat"><dt>Input bị trừ</dt><dd>${formatNum(charged.freshInputTokens)}</dd></div>
+      <div class="stat"><dt>Cache đọc bị trừ</dt><dd>${formatNum(charged.cacheReadTokens)}</dd></div>
+      <div class="stat"><dt>Output bị trừ</dt><dd>${formatNum(charged.outputTokens)}</dd></div>
+    </dl>
+    <details class="howto panel">
+      <summary><span class="chev" aria-hidden="true"></span>Cách tính tiền</summary>
+      <ul>
+        <li>Input chưa nằm trong cache: $4 cho 1 triệu token. Cache đọc: $1. Output: $12.</li>
+        <li>Input trong log đã gồm phần cache đọc, nên phần cache chỉ được tính một lần.</li>
+        <li>Reasoning nằm trong output. Cache ghi không có đơn giá trên model này.</li>
+        <li>Lượt có input trên 256 nghìn token dùng đơn giá Fast 500k.</li>
+      </ul>
+    </details>
+    <section class="block" aria-labelledby="list-h">
+      <div class="block-head">
+        <h2 id="list-h">Từng hội thoại</h2>
+        ${input.rows.length === 0 ? "" : `<div class="field filter"><label for="q">Lọc hội thoại</label><input class="input" id="q" type="search" placeholder="Tiêu đề, mã phiên, kênh" autocomplete="off" /></div>`}
+      </div>
+      ${table}
+      <p class="empty" id="none" hidden>Không có hội thoại nào khớp bộ lọc.</p>
     </section>
-    ${empty}
-    <div class="panel">
-    <table>
-      <thead>
-        <tr>
-          <th>Hội thoại</th><th class="num charge">Cursor trừ</th><th>Kênh</th><th>Loại</th><th class="num">Lượt</th>
-          <th class="num">Input</th><th class="num">Output</th><th class="num">Cache đọc</th>
-          <th class="num">Cache ghi</th><th class="num">Reasoning</th><th>Cập nhật</th>
-        </tr>
-      </thead>
-      <tbody>${body}</tbody>
-      <tfoot>
-        <tr>
-          <td>${formatNum(input.rows.length)} hội thoại</td>
-          <td class="num charge">${formatUsd(charged.usd)}</td>
-          <td></td><td></td>
-          <td class="num">${formatNum(input.rows.reduce((n, row) => n + row.turns, 0))}</td>
-          <td class="num">${formatNum(sum.inputTokens)}</td>
-          <td class="num">${formatNum(sum.outputTokens)}</td>
-          <td class="num">${formatNum(sum.cacheReadTokens)}</td>
-          <td class="num">${formatNum(sum.cacheWriteTokens)}</td>
-          <td class="num">${formatNum(sum.reasoningTokens)}</td>
-          <td></td>
-        </tr>
-      </tfoot>
-    </table>
-    </div>
-  </main>
-  <script>
-    document.addEventListener("click", (event) => {
-      const link = event.target instanceof Element ? event.target.closest(".product-ops-nav a") : null;
-      if (!link) return;
-      event.preventDefault();
-      if (link.href !== location.href) location.assign(link.href);
-    }, true);
-  </script>
-</body>
-</html>`;
+  </div>`;
+  return renderShell({
+    base: input.playgroundBase,
+    active: "tokens",
+    title: "Token",
+    description: "Token và chi phí Cursor theo từng hội thoại của product-ops.",
+    body: page,
+    css: USAGE_CSS,
+    script: USAGE_SCRIPT,
+  });
 }
+
+const USAGE_CSS = `
+.howto { margin-top: 16px; }
+.howto summary { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 18px; cursor: pointer; list-style: none; font-weight: 500; color: var(--ink-2); }
+.howto summary::-webkit-details-marker { display: none; }
+.howto summary:hover { color: var(--ink); }
+.howto ul { margin: 0; padding: 0 20px 18px 46px; color: var(--ink-2); display: grid; gap: 6px; max-width: 80ch; }
+.chev { width: 8px; height: 8px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform 150ms var(--ease); flex: none; }
+.howto[open] .chev { transform: rotate(45deg); }
+.block-head { align-items: flex-end; }
+.filter { width: min(360px, 100%); }
+table.data th .sort { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; white-space: nowrap; }
+table.data th .sort:hover { color: var(--ink); }
+table.data th .arrow { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor; opacity: .35; }
+table.data th[aria-sort="ascending"] .arrow { border-top: 0; border-bottom: 5px solid currentColor; opacity: 1; }
+table.data th[aria-sort="descending"] .arrow { opacity: 1; }
+#usage th, #usage td { padding-left: 12px; padding-right: 12px; }
+.talk { min-width: 200px; max-width: 260px; }
+.talk a { display: block; color: var(--ink); text-decoration: none; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
+.talk a:hover { color: var(--accent); text-decoration: underline; }
+.meta { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+td.charge, th.charge { background: #f3f7ff; }
+td.charge { color: var(--accent-deep); font-weight: 600; }
+.when { color: var(--muted); white-space: nowrap; }
+@media (max-width: 640px) {
+  .table-scroll { overflow: visible; background: transparent; border: 0; }
+  #usage, #usage tbody, #usage tfoot, #usage tr, #usage td { display: block; }
+  #usage thead { display: none; }
+  #usage tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin-bottom: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+  #usage td { padding: 0; border: 0; text-align: left !important; background: none; }
+  #usage td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
+  #usage td.talk { grid-column: 1 / -1; min-width: 0; max-width: none; }
+  #usage td.talk a { display: flex; align-items: center; min-height: 44px; }
+  #usage td.blank { display: none; }
+  #usage tfoot tr { background: var(--accent-soft); border-color: #c9d8ff; }
+}
+`;
+
+const USAGE_SCRIPT = `
+(() => {
+  const table = document.getElementById("usage");
+  const none = document.getElementById("none");
+  document.getElementById("q")?.addEventListener("input", (event) => {
+    const q = event.target instanceof HTMLInputElement ? event.target.value.trim().toLowerCase() : "";
+    let shown = 0;
+    for (const row of document.querySelectorAll("#usage tbody tr")) {
+      if (!(row instanceof HTMLElement)) continue;
+      row.hidden = q !== "" && !(row.dataset.text || "").includes(q);
+      if (!row.hidden) shown += 1;
+    }
+    if (none) none.hidden = shown > 0;
+  });
+  document.querySelectorAll("#usage .sort").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (!(button instanceof HTMLElement) || !table) return;
+      const th = button.closest("th");
+      if (!th) return;
+      const col = th.cellIndex;
+      const dir = th.getAttribute("aria-sort") === "descending" ? "ascending" : "descending";
+      table.querySelectorAll("thead th").forEach((cell) => cell.hasAttribute("aria-sort") && cell.setAttribute("aria-sort", "none"));
+      th.setAttribute("aria-sort", dir);
+      const body = table.querySelector("tbody");
+      if (!body) return;
+      const value = (row) => row.children[col]?.getAttribute("data-sort") || "";
+      const rows = [...body.querySelectorAll("tr")].sort((a, b) => {
+        const x = value(a), y = value(b);
+        const cmp = th.dataset.kind === "text" ? x.localeCompare(y) : Number(x) - Number(y);
+        return dir === "ascending" ? cmp : -cmp;
+      });
+      body.append(...rows);
+    });
+  });
+})();
+`;
 
 export function sessionKey(sessionId: string): string {
   return `${SESSION_KEY}${sessionId}`;
@@ -467,6 +491,10 @@ function formatNum(value: number): string {
   return value.toLocaleString("vi-VN");
 }
 
+function shorten(value: string, max: number): string {
+  return value.length <= max ? value : `${value.slice(0, max - 1).trimEnd()}…`;
+}
+
 function formatUsd(value: number): string {
   const digits = value !== 0 && Math.abs(value) < 1 ? 4 : 2;
   return value.toLocaleString("vi-VN", {
@@ -484,22 +512,3 @@ function formatTime(value: string): string {
   return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(date);
 }
 
-function chatIcon(): string {
-  return `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11a1 1 0 0 1 1 1V10a1 1 0 0 1-1 1H6.8L3.5 13.2V11h-1a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
-}
-
-function mapIcon(): string {
-  return `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5 6 2.2l4 1.6 3.5-1.3v10.1L10 14l-4-1.6-3.5 1.3V3.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6 2.2v10.2M10 3.8v10.2" stroke="currentColor" stroke-width="1.4"/></svg>`;
-}
-
-function tokenIcon(): string {
-  return `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 6.2h6M5 8.5h4.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
-}
-
-function escapeText(value: string): string {
-  return value.replace(/[&<>]/g, (char) => (char === "&" ? "&amp;" : char === "<" ? "&lt;" : "&gt;"));
-}
-
-function escapeAttr(value: string): string {
-  return escapeText(value).replace(/"/g, "&quot;");
-}

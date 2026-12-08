@@ -5,7 +5,8 @@
   "description": "agent project: product-ops",
   "scripts": {
     "check": "tsc --noEmit",
-    "dev": "node scripts/patch-playground-upload.mjs && agent-sdk dev",
+    "dev": "node scripts/patch-playground-upload.mjs && LARK_RELAY_LISTEN=1 agent-sdk dev",
+    "dev:quiet": "node scripts/patch-playground-upload.mjs && agent-sdk dev",
     "postinstall": "node scripts/patch-playground-upload.mjs"
   },
   "dependencies": {
