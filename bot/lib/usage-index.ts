@@ -3,7 +3,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
-import { escapeAttr, escapeText, refreshIcon, renderShell } from "./ui-shell";
+import { escapeAttr, escapeText, refreshIcon, renderShell, type BoardPart } from "./ui-shell";
 
 const SESSION_KEY = "usage/session/";
 const IDS_KEY = "usage/ids";
@@ -150,6 +150,22 @@ export function renderUsagePage(input: {
   playgroundBase: string;
   rebuildHref: string;
 }): string {
+  const part = renderUsagePart(input);
+  return renderShell({
+    base: input.playgroundBase,
+    title: "Token",
+    description: "Token và chi phí Cursor theo từng hội thoại của product-ops.",
+    body: part.body,
+    css: part.css,
+    script: part.script,
+  });
+}
+
+export function renderUsagePart(input: {
+  rows: UsageSession[];
+  playgroundBase: string;
+  rebuildHref: string;
+}): BoardPart {
   const sum = input.rows.reduce<UsageTotals>((acc, row) => addTotals(acc, row), emptyTotals());
   const charged = cursorCharge(sum);
   const turns = input.rows.reduce((n, row) => n + row.turns, 0);
@@ -160,12 +176,12 @@ export function renderUsagePage(input: {
   const body = input.rows
     .map((row) => {
       const label = row.title || row.preview || row.sessionId;
-      const href = `${input.playgroundBase}/playground?sessionId=${encodeURIComponent(row.sessionId)}`;
+      const href = "#hoi-thoai";
       const charge = cursorCharge(row);
       const text = `${label} ${row.sessionId} ${row.channelId} ${row.purpose}`.toLowerCase();
       const purpose = row.purpose === "live" ? "ok" : row.purpose === "eval" ? "warn" : "";
       return `<tr data-text="${escapeAttr(text)}">
-        <td class="talk"><a href="${escapeAttr(href)}" title="${escapeAttr(label)}">${escapeText(shorten(label, 80))}</a><span class="meta mono">${escapeText(row.sessionId)}</span></td>
+        <td class="talk"><a href="${escapeAttr(href)}" data-open-session="${escapeAttr(row.sessionId)}" title="${escapeAttr(label)}">${escapeText(shorten(label, 80))}</a><span class="meta mono">${escapeText(row.sessionId)}</span></td>
         <td class="num charge" data-label="Cursor trừ" data-sort="${charge.usd}">${formatUsd(charge.usd)}</td>
         <td data-label="Kênh">${escapeText(row.channelId || "—")}</td>
         <td data-label="Loại">${row.purpose === "" ? "—" : `<span class="pill ${purpose}">${escapeText(row.purpose)}</span>`}</td>
@@ -202,7 +218,7 @@ export function renderUsagePage(input: {
   const page = `<div class="wrap">
     <header class="page-head">
       <div>
-        <h1>Token theo hội thoại</h1>
+        <h2>Token theo hội thoại</h2>
         <p class="lede">Cursor trừ ${formatUsd(charged.usd)} cho ${formatNum(input.rows.length)} hội thoại, ${formatNum(turns)} lượt trên Grok 4.7 Fast.</p>
       </div>
       <div class="actions"><a class="btn" href="${escapeAttr(input.rebuildHref)}">${refreshIcon()}Quét lại log</a></div>
@@ -225,21 +241,13 @@ export function renderUsagePage(input: {
     <section class="block" aria-labelledby="list-h">
       <div class="block-head">
         <h2 id="list-h">Từng hội thoại</h2>
-        ${input.rows.length === 0 ? "" : `<div class="field filter"><label for="q">Lọc hội thoại</label><input class="input" id="q" type="search" placeholder="Tiêu đề, mã phiên, kênh" autocomplete="off" /></div>`}
+        ${input.rows.length === 0 ? "" : `<div class="field filter"><label for="usage-q">Lọc hội thoại</label><input class="input" id="usage-q" type="search" placeholder="Tiêu đề, mã phiên, kênh" autocomplete="off" /></div>`}
       </div>
       ${table}
-      <p class="empty" id="none" hidden>Không có hội thoại nào khớp bộ lọc.</p>
+      <p class="empty" id="usage-none" hidden>Không có hội thoại nào khớp bộ lọc.</p>
     </section>
   </div>`;
-  return renderShell({
-    base: input.playgroundBase,
-    active: "tokens",
-    title: "Token",
-    description: "Token và chi phí Cursor theo từng hội thoại của product-ops.",
-    body: page,
-    css: USAGE_CSS,
-    script: USAGE_SCRIPT,
-  });
+  return { body: page, css: USAGE_CSS, script: USAGE_SCRIPT };
 }
 
 const USAGE_CSS = `
@@ -282,8 +290,8 @@ td.charge { color: var(--accent-deep); font-weight: 600; }
 const USAGE_SCRIPT = `
 (() => {
   const table = document.getElementById("usage");
-  const none = document.getElementById("none");
-  document.getElementById("q")?.addEventListener("input", (event) => {
+  const none = document.getElementById("usage-none");
+  document.getElementById("usage-q")?.addEventListener("input", (event) => {
     const q = event.target instanceof HTMLInputElement ? event.target.value.trim().toLowerCase() : "";
     let shown = 0;
     for (const row of document.querySelectorAll("#usage tbody tr")) {

@@ -11,6 +11,7 @@ export type PrdPassage = {
 export type PrdRow = {
   id: string;
   requirement: string;
+  keywords: string;
   source: string;
   status: string;
   note: string;
@@ -215,6 +216,9 @@ export function diffPrdDigest(prev: PrdDigest, next: PrdDigest): PrdEdit[] {
     if (old.requirement !== row.requirement) {
       lines.push(`Yêu cầu: «${clip(old.requirement, 120)}» → «${clip(row.requirement, 120)}»`);
     }
+    if (old.keywords !== row.keywords) {
+      lines.push(`Từ khóa: «${clip(old.keywords, 120)}» → «${clip(row.keywords, 120)}»`);
+    }
     if (old.status !== row.status) lines.push(`Trạng thái: «${old.status || "trống"}» → «${row.status || "trống"}»`);
     if (old.note !== row.note) lines.push(`Ghi chú: «${clip(old.note, 120)}» → «${clip(row.note, 120)}»`);
     if (old.section !== row.section) lines.push(`Mục: «${old.section}» → «${row.section}»`);
@@ -279,6 +283,7 @@ export function renderPrdAnswer(row: PrdRow, picked?: { lang: PrdLang | ""; exce
     `- Tài liệu: ${row.source}`,
     `- Mục: ${row.section}`,
     `- Trạng thái: ${row.status}`,
+    `- Từ khóa: ${row.keywords}`,
     `- Link: ${row.link}`,
     "",
     "## Yêu cầu",
@@ -308,6 +313,7 @@ export function renderPrdItem(row: PrdRow): string {
     `- Tài liệu: ${row.source}`,
     `- Mục: ${row.section}`,
     `- Trạng thái: ${row.status}`,
+    `- Từ khóa: ${row.keywords}`,
     `- Link: ${row.link}`,
     "",
     "## Yêu cầu",
@@ -335,6 +341,7 @@ export function renderPrdIndex(digest: PrdDigest): string {
       lines.push(`### ${section.section}`, "");
       for (const row of section.rows) {
         lines.push(`- **${row.id}** — ${clip(row.requirement, 160)}`);
+        if (row.keywords.trim() !== "") lines.push(`  - Từ khóa: ${clip(row.keywords, 200)}`);
         for (const passage of row.passages) {
           if (passage.path !== "") lines.push(`  - ${passage.lang}: ${passage.path}`);
         }
@@ -419,40 +426,34 @@ export type PrdMatch = {
 export function searchPrdRows(
   rows: readonly PrdRow[],
   query: string,
-  sources: ReadonlyMap<string, string> = new Map(),
   limit = 4,
 ): { total: number; matches: PrdMatch[] } {
   const tokens = contentTokens(query);
   if (tokens.length === 0 || rows.length === 0) return { total: 0, matches: [] };
   const docs = rows.map((row) => {
-    const text = sources.get(wikiToken(row.link) ?? "") ?? "";
     const passages = row.passages.map((passage) => passage.text).join("\n");
     return {
       row,
-      text,
-      haystack: foldSearch([row.id, row.requirement, row.source, row.section, row.note, row.link, passages, text].join("\n")),
-      brief: foldSearch([row.requirement, row.source, row.section, row.note, passages].join("\n")),
+      haystack: foldSearch([row.keywords, row.requirement, row.section, passages].join("\n")),
     };
   });
   const idf = new Map(tokens.map((token) => [token, Math.log((docs.length + 1) / (documentFrequency(docs, token) + 1)) + 1]));
   const ranked = docs
     .map((doc) => ({
       ...doc,
-      score: scoreDoc(doc.haystack, tokens, idf) + scoreDoc(doc.brief, tokens, idf) * 0.5,
+      score: scoreDoc(doc.haystack, tokens, idf),
     }))
     .filter((doc) => doc.score > 0)
     .sort((a, b) => b.score - a.score || idNumber(a.row.id) - idNumber(b.row.id));
-  const best = ranked[0]?.score ?? 0;
-  const kept = ranked.filter((doc) => doc.score >= best * 0.9);
   return {
-    total: kept.length,
-    matches: kept.slice(0, limit).map((doc) => {
+    total: ranked.length,
+    matches: ranked.slice(0, limit).map((doc) => {
       const picked = bestPassage(doc.row, query);
       return {
         row: doc.row,
         excerpt: picked.excerpt,
         lang: picked.lang,
-        saved: doc.text !== "" || doc.row.passages.some((passage) => passage.text !== ""),
+        saved: doc.row.passages.some((passage) => passage.text !== ""),
       };
     }),
   };
@@ -510,7 +511,13 @@ function renderOutline(digest: PrdDigest, withBody: boolean): string {
     for (const section of document.sections) {
       blocks.push(`## ${section.section}`, "");
       for (const row of section.rows) {
-        blocks.push(`### ${row.id}`, `- Trạng thái: ${row.status}`, `- Yêu cầu: ${row.requirement}`, `- Ghi chú: ${row.note}`);
+        blocks.push(
+          `### ${row.id}`,
+          `- Trạng thái: ${row.status}`,
+          `- Yêu cầu: ${row.requirement}`,
+          `- Từ khóa: ${row.keywords}`,
+          `- Ghi chú: ${row.note}`,
+        );
         for (const passage of row.passages) {
           if (passage.text.trim() === "" && passage.path === "") continue;
           if (withBody) {
@@ -639,9 +646,10 @@ function parseOutline(markdown: string): PrdDigest {
       continue;
     }
     if (row === undefined) continue;
-    const field = /^(?:[-*]\s*)?(Trạng thái|Yêu cầu|Ghi chú)\s*:\s*(.*)$/.exec(trimmed);
+    const field = /^(?:[-*]\s*)?(Trạng thái|Yêu cầu|Từ khóa|Ghi chú)\s*:\s*(.*)$/.exec(trimmed);
     if (field?.[1] === "Trạng thái") row.status = field[2] ?? "";
     else if (field?.[1] === "Yêu cầu") row.requirement = field[2] ?? "";
+    else if (field?.[1] === "Từ khóa") row.keywords = field[2] ?? "";
     else if (field?.[1] === "Ghi chú") row.note = field[2] ?? "";
     const link = /^(?:[-*]\s*)?(zh|en)\s*:\s*(\S+)\s*$/.exec(trimmed);
     if ((link?.[1] === "zh" || link?.[1] === "en") && link[2] !== undefined) {
@@ -658,6 +666,7 @@ function emptyRow(id: string, requirement: string, source: string, status: strin
   return {
     id,
     requirement,
+    keywords: "",
     source,
     status,
     note,

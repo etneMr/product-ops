@@ -14,7 +14,7 @@ import {
   subscribeChats,
   unsubscribeChats,
 } from "../lib/relay-runner";
-import { renderRelayPage } from "../lib/relay-view";
+import { redirectHome } from "../lib/dashboard";
 
 const noStore = { "cache-control": "no-store" };
 
@@ -34,13 +34,7 @@ export default defineChannel({
       querySchema: z.object({}),
       handler(request, { params }) {
         if (params.view !== "status") return new Response("Not found", { status: 404 });
-        const base = new URL(request.url).pathname.replace(/\/v1\/channels\/lark-relay\/board\/[^/]+\/?$/, "");
-        return relayDirectory().then(
-          (directory) =>
-            new Response(renderRelayPage({ playgroundBase: base, status: relayStatus(), directory }), {
-              headers: { "content-type": "text/html; charset=utf-8", ...noStore },
-            }),
-        );
+        return redirectHome(request, "relay");
       },
     }),
     GET("/chats", {

@@ -1,10 +1,9 @@
-import { BOTS } from "./bot-roster";
+import { listBots } from "./bot-roster";
 
-export type NavKey = "chat" | "tokens" | "map" | "prd" | "relay";
+export type NavKey = "phong" | "hoi-thoai" | "ban-do" | "prd-files" | "token" | "relay";
 
 export type ShellInput = {
   base: string;
-  active: NavKey;
   title: string;
   description: string;
   body: string;
@@ -12,28 +11,36 @@ export type ShellInput = {
   script?: string;
 };
 
+export type BoardPart = {
+  body: string;
+  css: string;
+  script: string;
+};
+
 export function navItems(base: string): { key: NavKey; label: string; href: string; icon: string; tone: string }[] {
+  const home = `${base}/v1/channels/map/board/home`;
   return [
-    { key: "chat", label: "Playground", href: `${base}/playground`, icon: chatIcon(), tone: "#3370ff" },
-    { key: "map", label: "Bản đồ", href: `${base}/v1/channels/map/board/atlas`, icon: mapIcon(), tone: "#14a38b" },
-    { key: "prd", label: "PRD", href: `${base}/v1/channels/map/board/prd`, icon: docIcon(), tone: "#f07c13" },
-    { key: "tokens", label: "Token", href: `${base}/v1/channels/usage/board/tokens`, icon: tokenIcon(), tone: "#2f9e44" },
+    { key: "phong", label: "Phòng", href: `${home}#phong`, icon: roomIcon(), tone: "#7c5cbf" },
+    { key: "hoi-thoai", label: "Hội thoại", href: `${home}#hoi-thoai`, icon: chatIcon(), tone: "#3370ff" },
+    { key: "ban-do", label: "Bản đồ", href: `${home}#ban-do`, icon: mapIcon(), tone: "#14a38b" },
+    { key: "prd-files", label: "PRD", href: `${home}#prd-files`, icon: docIcon(), tone: "#f07c13" },
+    { key: "token", label: "Token", href: `${home}#token`, icon: tokenIcon(), tone: "#2f9e44" },
+    { key: "relay", label: "Relay", href: `${home}#relay`, icon: relayIcon(), tone: "#4e5969" },
   ];
 }
 
 export function renderShell(input: ShellInput): string {
+  const home = `${input.base}/v1/channels/map/board/home`;
   const links = navItems(input.base)
     .map(
       (item) =>
-        `<a href="${escapeAttr(item.href)}"${item.key === input.active ? ' aria-current="page"' : ""}><span class="app-ico" style="--tone:${item.tone}">${item.icon}</span><span>${escapeText(item.label)}</span></a>`,
+        `<a href="${escapeAttr(item.href)}"><span class="app-ico" style="--tone:${item.tone}">${item.icon}</span><span>${escapeText(item.label)}</span></a>`,
     )
     .join("");
-  const relayHref = `${input.base}/v1/channels/lark-relay/board/status`;
-  const bots = BOTS.map((bot) => {
-    const current = bot.id === "lark-relay" && input.active === "relay" ? ' aria-current="page"' : "";
+  const bots = listBots().map((bot) => {
     const inner = `<span class="bot-dot" aria-hidden="true"></span><span class="bot-name">${escapeText(bot.label)}</span><span class="bot-state">Rảnh</span>`;
     const row = bot.id === "lark-relay"
-      ? `<a class="bot" href="${escapeAttr(relayHref)}" data-bot="${bot.id}" data-state="free"${current}>${inner}</a>`
+      ? `<a class="bot" href="${escapeAttr(`${home}#relay`)}" data-bot="${bot.id}" data-state="free">${inner}</a>`
       : `<div class="bot" data-bot="${bot.id}" data-state="free">${inner}</div>`;
     return `<li>${row}</li>`;
   }).join("");
@@ -58,11 +65,11 @@ export function renderShell(input: ShellInput): string {
 <body>
   <a class="skip-link" href="#top">Bỏ qua tới nội dung</a>
   <header class="topbar">
-    <a class="brand" href="${escapeAttr(`${input.base}/v1/channels/map/board/atlas`)}"><span class="mark" aria-hidden="true">po</span><span>product-ops</span></a>
+    <a class="brand" href="${escapeAttr(home)}"><span class="mark" aria-hidden="true">po</span><span>product-ops</span></a>
     <button type="button" class="menu-toggle" aria-expanded="false" aria-controls="po-nav" aria-label="Mở menu">${menuIcon()}</button>
   </header>
   <aside class="sidebar" id="po-nav">
-    <a class="brand" href="${escapeAttr(`${input.base}/v1/channels/map/board/atlas`)}"><span class="mark" aria-hidden="true">po</span><span>product-ops</span></a>
+    <a class="brand" href="${escapeAttr(home)}"><span class="mark" aria-hidden="true">po</span><span>product-ops</span></a>
     <p class="side-label">Agent</p>
     <ul class="bot-list" data-bots="${escapeAttr(`${input.base}/v1/channels/map/bots`)}">${bots}</ul>
     <nav class="side-foot" aria-label="Điều hướng chính">${links}</nav>
@@ -111,7 +118,7 @@ code, .mono { font-family: var(--font-mono); font-size: 12.5px; }
 .sidebar { position: fixed; inset: 0 auto 0 0; width: var(--side); padding: 16px 12px 12px; background: var(--side-bg); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 0; z-index: 30; }
 .sidebar > .brand { padding: 0 8px; margin-bottom: 20px; }
 .side-label { margin: 0 0 8px; padding: 0 8px; color: var(--muted); font-size: 12px; font-weight: 500; }
-.bot-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.bot-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; flex: 1; min-height: 0; overflow: auto; }
 .bot { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 34px; padding: 0 8px; border-radius: var(--r-md); color: var(--ink); text-decoration: none; font-size: 13px; }
 .bot-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bot-dot { width: 8px; height: 8px; border-radius: 99px; background: #c3c6cc; }
@@ -132,7 +139,7 @@ main { margin-left: var(--side); padding: 32px var(--gutter) 72px; min-width: 0;
 .wrap { max-width: 1240px; margin: 0 auto; }
 
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
-.page-head h1 { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 600; letter-spacing: -.02em; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.page-head h1, .page-head h2 { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 600; letter-spacing: -.02em; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .lede { margin: 8px 0 0; max-width: 72ch; color: var(--muted); font-size: 14px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .block { margin-top: 32px; }
@@ -227,7 +234,7 @@ table.data tfoot td { background: #f7f8fa; color: var(--ink); font-weight: 600; 
 }
 @media (max-width: 640px) {
   :root { --gutter: 20px; }
-  .page-head h1 { font-size: 22px; }
+  .page-head h1, .page-head h2 { font-size: 22px; }
   .page-head .actions, .page-head .actions .btn { width: 100%; }
   .btn, .btn--sm, .icon-btn, .input, .check { min-height: 44px; }
   .icon-btn { width: 44px; height: 44px; }
@@ -286,6 +293,17 @@ const SHELL_SCRIPT = `
     clearTimeout(timer);
     timer = setTimeout(() => { toast.hidden = true; }, tone === "bad" ? 6000 : 2400);
   };
+  const markNav = () => {
+    const hash = location.hash || "#phong";
+    for (const link of document.querySelectorAll(".side-foot a, a.bot")) {
+      if (!(link instanceof HTMLAnchorElement)) continue;
+      const href = link.getAttribute("href") || "";
+      if (href.endsWith(hash)) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+  };
+  markNav();
+  window.addEventListener("hashchange", markNav);
   document.addEventListener("click", (event) => {
     const button = event.target instanceof Element ? event.target.closest("[data-copy]") : null;
     if (!(button instanceof HTMLElement)) return;
@@ -325,6 +343,10 @@ function chatIcon(): string {
 
 function tokenIcon(): string {
   return `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 6.2h6M5 8.5h4.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
+}
+
+function roomIcon(): string {
+  return `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="3" width="4.2" height="3.2" rx=".6" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="10" y="6.4" width="4.2" height="3.2" rx=".6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 4.6h2.2a2 2 0 0 1 2 2V8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`;
 }
 
 function mapIcon(): string {

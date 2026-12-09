@@ -10,10 +10,11 @@ Mục lục và phần thay đổi không phải nguồn của câu trả lời 
 
 ## Đọc tài liệu
 
-1. Gọi `lark` `document` với `scope` `outline`. Outline phải có block id. Không tải cả docx. Không truyền `keyword`.
-2. Chọn mục cha chứa màn hình được hỏi. Cùng một heading con có thể nằm dưới hai mục cha, nên không tìm keyword trần. Trang Labels là ví dụ: `创建分类` nằm cả trong `标签` và `快速回答`. Câu Inbox Labels chỉ lấy mục cha `标签`.
-3. Gọi `lark` `document` với `scope` `section` và block id của mục cha đó. Chỉ đọc section này.
-4. Story chỉ liệt kê tên trường, như story đếm ký tự. Story không phải đặc tả. Lấy phần mô tả trường ở cột phải của heading đó.
+1. Nếu `find` đã trả thẻ và thẻ có nguyên văn section, dựng cây từ nguyên văn đó. Không gọi `lark`. Không mở lại cả wiki.
+2. Khi thẻ chưa có nguyên văn, gọi `lark` `document` với `scope` `outline`. Outline phải có block id. Không tải cả docx. Không truyền `keyword`.
+3. Chọn mục cha chứa màn hình được hỏi. Cùng một heading con có thể nằm dưới hai mục cha, nên không tìm keyword trần. Trang Labels là ví dụ: `创建分类` nằm cả trong `标签` và `快速回答`. Câu Inbox Labels chỉ lấy mục cha `标签`.
+4. Gọi `lark` `document` với `scope` `section` và block id của mục cha đó. Chỉ đọc section này.
+5. Story chỉ liệt kê tên trường, như story đếm ký tự. Story không phải đặc tả. Lấy phần mô tả trường ở cột phải của heading đó.
 
 ## Trả lời
 

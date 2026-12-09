@@ -1,5 +1,5 @@
 import { parsePrdSource, type SavedPrdFile } from "./prd-store";
-import { escapeAttr, escapeText, renderShell, trashIcon } from "./ui-shell";
+import { escapeAttr, escapeText, renderShell, trashIcon, type BoardPart } from "./ui-shell";
 
 export function renderPrdFilesPage(input: {
   playgroundBase: string;
@@ -8,8 +8,26 @@ export function renderPrdFilesPage(input: {
   markdown: string;
   unknown: boolean;
 }): string {
+  const part = renderPrdPart(input);
+  return renderShell({
+    base: input.playgroundBase,
+    title: "File PRD",
+    description: "Đọc các file markdown PRD mà prd-digest đã lưu.",
+    body: part.body,
+    css: part.css,
+    script: part.script,
+  });
+}
+
+export function renderPrdPart(input: {
+  playgroundBase: string;
+  files: SavedPrdFile[];
+  selected?: SavedPrdFile;
+  markdown: string;
+  unknown: boolean;
+}): BoardPart {
   const base = input.playgroundBase;
-  const prdHref = `${base}/v1/channels/map/board/prd`;
+  const prdHref = `${base}/v1/channels/map/board/home#prd-files`;
   const groups = [
     { title: "Mục lục", kinds: ["index"] },
     { title: "Thay đổi", kinds: ["change"] },
@@ -41,7 +59,7 @@ export function renderPrdFilesPage(input: {
   const body = `<div class="wrap">
     <header class="page-head">
       <div>
-        <h1>File PRD đã lưu</h1>
+        <h2>File PRD đã lưu</h2>
         <p class="lede">${formatNum(input.files.length)} file markdown do prd-digest ghi: mục lục, thay đổi, từng yêu cầu theo ngôn ngữ và trang đã đọc.</p>
       </div>
     </header>
@@ -61,19 +79,15 @@ export function renderPrdFilesPage(input: {
       <article class="doc panel">${document}</article>
     </div>
   </div>`;
-  return renderShell({
-    base,
-    active: "prd",
-    title: "File PRD",
-    description: "Đọc các file markdown PRD mà prd-digest đã lưu.",
-    body,
-    css: PRD_CSS,
-    script: prdScript(`${base}/v1/channels/map`, prdHref),
-  });
+  return { body, css: PRD_CSS, script: prdScript(`${base}/v1/channels/map`, prdHref) };
 }
 
 export function prdFileHref(prdHref: string, path: string): string {
-  return `${prdHref}?file=${encodeURIComponent(path)}`;
+  const hashAt = prdHref.indexOf("#");
+  const hash = hashAt === -1 ? "" : prdHref.slice(hashAt);
+  const stem = hashAt === -1 ? prdHref : prdHref.slice(0, hashAt);
+  const join = stem.includes("?") ? "&" : "?";
+  return `${stem}${join}file=${encodeURIComponent(path)}${hash}`;
 }
 
 function renderDocument(file: SavedPrdFile, markdown: string): string {

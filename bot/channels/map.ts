@@ -1,10 +1,14 @@
 import { defineChannel, GET, POST } from "@grok/agent-sdk/channels";
 import * as z from "zod/v4";
-import { readAtlasProjects, renderAtlasPage } from "../lib/atlas";
-import { readBotRoster } from "../lib/bot-roster";
+import { readAtlasProjects } from "../lib/atlas";
+import { listBots, readAgentResult, readBotRoster, readContinuationToken, readSessionTrails, readTalk } from "../lib/bot-roster";
+import { redirectHome, renderDashboard } from "../lib/dashboard";
+import { loadRoomCards } from "../lib/room-card";
+import { labelKey } from "../lib/room-mark";
+import { relayDirectory, relayStatus } from "../lib/relay-runner";
+import { loadUsageIndex } from "../lib/usage-index";
 import { analyzeRepo, readAnalyzedLabels } from "../lib/gitnexus-run";
 import { featureKeywords, readRepoIdentity } from "../lib/project-index";
-import { renderPrdFilesPage } from "../lib/prd-view";
 import { ensurePrdOutline, listSavedPrdFiles, listSavedPrdPaths, loadPrdDigest, parsePrdSource, persistPrdDigest, type PrdFiles } from "../lib/prd-store";
 import { omitPrdDocument, omitPrdPage, omitPrdRow, wikiToken } from "../lib/prd-text";
 import { suggestMentions } from "../lib/suggest";
@@ -26,45 +30,112 @@ export default defineChannel({
     GET("/board/:view", {
       querySchema: z.object({
         file: z.string().max(180).optional(),
+        id: z.string().max(80).optional(),
+        rebuild: z.string().optional(),
       }),
       async handler(request, { params, query, host }) {
         const base = new URL(request.url).pathname.replace(/\/v1\/channels\/map\/board\/[^/]+\/?$/, "");
-        if (params.view === "prd") {
-          await ensurePrdOutline(host.files);
-          const files = await listSavedPrdFiles(host.files);
-          const requested = query.file?.trim() ?? "";
-          const known = requested === "" ? undefined : files.find((file) => file.path === requested);
-          const selected = known ?? files[0];
-          const markdown = selected === undefined ? "" : ((await host.files.read(selected.path, FILE_SCOPE)) ?? "");
-          const html = renderPrdFilesPage({
-            playgroundBase: base,
-            files,
-            selected,
-            markdown,
-            unknown: requested !== "" && known === undefined,
-          });
-          return new Response(html, {
-            headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
-          });
-        }
-        if (params.view !== "atlas") return new Response("Not found", { status: 404 });
-        const loaded = readAtlasProjects(await host.kv.get(CATALOG_KEY));
+        if (params.view === "atlas") return redirectHome(request, "ban-do");
+        if (params.view === "room") return redirectHome(request, "phong");
+        if (params.view === "prd") return redirectHome(request, "prd-files");
+        if (params.view !== "home") return new Response("Not found", { status: 404 });
+        const cardsPromise = loadRoomCards(host.kv, listBots());
+        const sessionsPromise = readSessionTrails();
+        const catalogPromise = host.kv.get(CATALOG_KEY);
+        const usagePromise = loadUsageIndex(
+          {
+            get: (key) => host.kv.get(key),
+            put: (key, value) => host.kv.put(key, value),
+          },
+          query.rebuild === "1",
+        );
+        const directoryPromise = relayDirectory();
         await ensurePrdOutline(host.files);
         const digest = await loadPrdDigest(host.files);
         const savedPaths = await listSavedPrdPaths(host.files);
-        const html = renderAtlasPage({
-          playgroundBase: base,
-          data: {
+        const files = await listSavedPrdFiles(host.files);
+        const requested = query.file?.trim() ?? "";
+        const known = requested === "" ? undefined : files.find((file) => file.path === requested);
+        const selectedFile = known ?? files[0];
+        const markdown = selectedFile === undefined ? "" : ((await host.files.read(selectedFile.path, FILE_SCOPE)) ?? "");
+        const loaded = readAtlasProjects(await catalogPromise);
+        const html = renderDashboard({
+          base,
+          cards: await cardsPromise,
+          sessions: await sessionsPromise,
+          selected: query.id,
+          atlas: {
             projects: loaded.projects,
             sources: digest.sources,
             rows: digest.rows,
             savedPaths,
             catalogError: loaded.error,
           },
+          files,
+          selectedFile,
+          markdown,
+          unknownFile: requested !== "" && known === undefined,
+          usage: await usagePromise,
+          relay: relayStatus(),
+          directory: await directoryPromise,
         });
         return new Response(html, {
           headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
         });
+      },
+    }),
+    GET("/trail", {
+      querySchema: z.object({}),
+      async handler() {
+        return Response.json({ sessions: await readSessionTrails() }, { headers: { "cache-control": "no-store" } });
+      },
+    }),
+    GET("/talk", {
+      querySchema: z.object({
+        session: z.string().max(80).optional(),
+      }),
+      async handler(_request, { query }) {
+        const session = query.session?.trim() ?? "";
+        if (session === "") return Response.json({ id: "", items: [], waiting: false }, { headers: { "cache-control": "no-store" } });
+        const talk = await readTalk(session);
+        if (talk === undefined) return Response.json({ error: "Không có phiên này." }, { status: 404 });
+        return Response.json(talk, { headers: { "cache-control": "no-store" } });
+      },
+    }),
+    POST("/talk", {
+      bodySchema: z.object({
+        message: z.string().trim().min(1).max(20000),
+        session: z.string().trim().max(80).optional(),
+      }),
+      async handler(request, { body }) {
+        if (!sameOrigin(request)) return Response.json({ error: "Sai origin." }, { status: 403 });
+        const sent = await sendTalk(request, body.message, body.session);
+        return Response.json(sent.body, { status: sent.status, headers: { "cache-control": "no-store" } });
+      },
+    }),
+    GET("/turn", {
+      querySchema: z.object({
+        session: z.string().max(80),
+        agent: z.string().max(80),
+      }),
+      async handler(_request, { query }) {
+        return Response.json(await readAgentResult(query.session, query.agent), { headers: { "cache-control": "no-store" } });
+      },
+    }),
+    POST("/label", {
+      bodySchema: z.object({
+        id: z.string().trim().min(1).max(80),
+        label: z.string().trim().max(80),
+      }),
+      async handler(_request, { body, host }) {
+        const known = listBots().find((bot) => bot.id === body.id);
+        if (known === undefined) return Response.json({ error: "Không có agent này." }, { status: 404 });
+        if (body.label === "" || body.label === known.label) {
+          await host.kv.delete(labelKey(body.id));
+          return Response.json({ label: known.label });
+        }
+        await host.kv.put(labelKey(body.id), { label: body.label });
+        return Response.json({ label: body.label });
       },
     }),
     GET("/bots", {
@@ -239,4 +310,43 @@ async function removePrdDocument(files: PrdFiles, id: string): Promise<{ error?:
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function sameOrigin(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  if (origin === null) return true;
+  try {
+    return new URL(origin).host === new URL(request.url).host;
+  } catch {
+    return false;
+  }
+}
+
+async function sendTalk(request: Request, message: string, session: string | undefined): Promise<{ status: number; body: { ok: boolean; sessionId?: string; error?: string } }> {
+  const url = new URL(request.url);
+  const base = url.pathname.replace(/\/v1\/channels\/map\/talk\/?$/, "");
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  const cookie = request.headers.get("cookie");
+  const authorization = request.headers.get("authorization");
+  if (cookie !== null) headers.cookie = cookie;
+  if (authorization !== null) headers.authorization = authorization;
+  let target = `${url.origin}${base}/v1/session`;
+  let payload: { message: string; continuationToken?: string } = { message };
+  if (session !== undefined && session !== "") {
+    const token = await readContinuationToken(session);
+    if (token === undefined) return { status: 404, body: { ok: false, error: "Phiên này không nhận tin tiếp." } };
+    target = `${target}/${session}`;
+    payload = { message, continuationToken: token };
+  }
+  let response: Response;
+  try {
+    response = await fetch(target, { method: "POST", headers, body: JSON.stringify(payload) });
+  } catch {
+    return { status: 502, body: { ok: false, error: "Chưa gửi được." } };
+  }
+  const result = (await response.json().catch(() => ({}))) as { sessionId?: string; message?: string };
+  if (!response.ok || typeof result.sessionId !== "string") {
+    return { status: response.status, body: { ok: false, error: result.message || "Chưa gửi được." } };
+  }
+  return { status: 200, body: { ok: true, sessionId: result.sessionId } };
 }

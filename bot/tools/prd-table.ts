@@ -1,6 +1,6 @@
 import { defineTool } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
-import { ensurePrdOutline, loadPrdDigest, loadPrdSources, persistPrdDigest, PRD_INDEX_PATH, PRD_TABLE_PATH } from "../lib/prd-store";
+import { ensurePrdOutline, loadPrdDigest, persistPrdDigest, PRD_INDEX_PATH, PRD_TABLE_PATH } from "../lib/prd-store";
 import { findPrdRow, matchPrdDocument, omitPrdDocument, parsePrdDigest, renderPrdAnswer, renderPrdDigest, renderPrdIndex, searchPrdRows } from "../lib/prd-text";
 
 const inputSchema = z.object({
@@ -37,7 +37,7 @@ type PrdTableResult = {
 
 export default defineTool({
   description:
-    "Mục lục PRD theo tài liệu và mục. Bản zh và bản en nằm ở file riêng. find nhận câu hỏi và trả tối đa 4 mục, kèm dẫn chứng tách theo ngôn ngữ. saved true nghĩa là không mở lại link. get với id trả một yêu cầu. get không id trả mục lục. get với full true trả markdown để cập nhật. put ghi mục lục, thay đổi, và từng file. delete nhận source là tên tài liệu và xóa mọi yêu cầu cùng nguyên văn của tài liệu đó. Chỉ gọi delete khi người dùng yêu cầu xóa.",
+    "Mục lục PRD theo tài liệu và mục. Bản zh và bản en nằm ở file riêng. find nhận câu hỏi và trả tối đa 4 mục nhỏ theo từ khóa, câu yêu cầu, tên mục, và nguyên văn của đúng thẻ. Không chấm cả trang. saved true nghĩa là nguyên văn của thẻ đã có, không mở lại link. get với id trả một yêu cầu. get không id trả mục lục. get với full true trả markdown để cập nhật. put ghi mục lục, thay đổi, và từng file. delete nhận source là tên tài liệu và xóa mọi yêu cầu cùng nguyên văn của tài liệu đó. Chỉ gọi delete khi người dùng yêu cầu xóa.",
   inputSchema,
   needsApproval: (input) => input.action === "delete",
   effect: (input) => (input.action === "delete" ? "write" : input.action === "put" ? "idempotent" : "read"),
@@ -45,8 +45,7 @@ export default defineTool({
     await ensurePrdOutline(ctx.host.files);
     if (input.action === "find") {
       const digest = await loadPrdDigest(ctx.host.files);
-      const sources = await loadPrdSources(ctx.host.files);
-      const found = searchPrdRows(digest.rows, input.query ?? "", sources);
+      const found = searchPrdRows(digest.rows, input.query ?? "");
       const matches = found.matches.map((match) => ({
         link: match.row.link,
         saved: match.saved,

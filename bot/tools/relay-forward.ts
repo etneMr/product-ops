@@ -2,9 +2,12 @@ import { execFile } from "node:child_process";
 import { defineTool } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
 import { larkBin, redact, withLarkProfile } from "../lib/lark-bin";
+import { OUTPUT_ID, sendAllowed, sendBlockReason } from "../lib/department";
 import { onlySubagentOpen } from "../lib/open-subagent";
 import { relayDelivered, relayRunning } from "../lib/relay-runner";
-import { ownerOpenId, relaySubagent } from "../lib/relay-targets";
+import { markKey, readMark } from "../lib/room-mark";
+import { listenerMessageHasId } from "../lib/session-text";
+import { ownerOpenId } from "../lib/relay-targets";
 
 const messageId = z.string().regex(/^om_[A-Za-z0-9]+$/);
 
@@ -16,6 +19,23 @@ type ForwardResult = {
   reason?: string;
   error?: string;
 };
+
+async function forwardGate(
+  stateRoot: string,
+  sessionId: string,
+  messageId: string,
+  kv: { get(key: string): Promise<unknown> },
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!(await onlySubagentOpen(stateRoot, sessionId, OUTPUT_ID))) {
+    return { ok: false, error: "relay-forward chỉ dành cho agent output." };
+  }
+  if (!(await listenerMessageHasId(stateRoot, sessionId, messageId))) {
+    return { ok: false, error: "messageId không có trong tin listener của phiên này." };
+  }
+  const mark = readMark(await kv.get(markKey(sessionId)));
+  if (!sendAllowed(mark)) return { ok: false, error: sendBlockReason(mark) };
+  return { ok: true };
+}
 
 function idempotencyKey(id: string): string {
   return `relay${id.replace(/[^A-Za-z0-9]/g, "")}`.slice(0, 50);
@@ -33,7 +53,7 @@ function run(bin: string, args: string[]): Promise<{ code: number; stdout: strin
 
 export default defineTool({
   description:
-    "Chỉ agent lark-relay gọi. Gửi bản tóm tắt một tin nhóm cho chủ sở hữu bằng bot Bucci's Lark CLI. Nhận messageId của tin nguồn và summary. Không chọn người nhận. Cùng messageId không gửi lần hai.",
+    "Chỉ agent output gọi. Gửi bản tóm tắt một tin nhóm cho chủ sở hữu bằng bot Bucci's Lark CLI. Nhận messageId của tin nguồn và summary. Không chọn người nhận. Cùng messageId không gửi lần hai. Từ chối khi route là need-input hoặc verdict là ask.",
   inputSchema: z.object({
     messageId,
     summary: z.string().trim().min(1).max(4_000),
@@ -41,12 +61,11 @@ export default defineTool({
   effect: "idempotent",
   async execute(input, ctx): Promise<ForwardResult> {
     const base = { delivered: false, messageId: input.messageId };
+    const gate = await forwardGate(ctx.stateRoot, ctx.session.id, input.messageId, ctx.host.kv);
+    if (!gate.ok) return { ok: false, ...base, error: gate.error };
     if (ctx.session.purpose === "eval") return { ok: true, ...base, reason: "eval" };
     if (!relayRunning()) {
       return { ok: false, ...base, error: "Listener chưa bật. Không gửi tin Lark." };
-    }
-    if (!(await onlySubagentOpen(ctx.stateRoot, ctx.session.id, relaySubagent))) {
-      return { ok: false, ...base, error: "relay-forward chỉ dành cho agent lark-relay." };
     }
     const sentKey = `relay/sent/${input.messageId}`;
     if ((await ctx.host.kv.get(sentKey)) !== undefined) {

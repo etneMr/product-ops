@@ -1,7 +1,8 @@
 import { foldMention, nameNeedles } from "./mention";
 import { prdPageIndexPath } from "./prd-store";
 import { prdDocuments, prdItemPath, type PrdRow } from "./prd-text";
-import { escapeAttr, escapeText, renderShell, trashIcon } from "./ui-shell";
+import { prdFileHref } from "./prd-view";
+import { escapeAttr, escapeText, renderShell, trashIcon, type BoardPart } from "./ui-shell";
 
 const AGENTS = [
   {
@@ -83,9 +84,22 @@ export function readAtlasProjects(value: unknown): { projects: AtlasProject[]; e
 }
 
 export function renderAtlasPage(input: { data: AtlasData; playgroundBase: string }): string {
+  const part = renderAtlasPart(input);
+  return renderShell({
+    base: input.playgroundBase,
+    title: "Bản đồ",
+    description: "Agent con, bảng PRD đã tổng hợp và các repo đã index của product-ops.",
+    body: part.body,
+    css: part.css,
+    script: part.script,
+  });
+}
+
+export function renderAtlasPart(input: { data: AtlasData; playgroundBase: string }): BoardPart {
   const base = input.playgroundBase;
-  const playgroundHref = `${base}/playground`;
-  const prdHref = `${base}/v1/channels/map/board/prd`;
+  const home = `${base}/v1/channels/map/board/home`;
+  const playgroundHref = `${home}#hoi-thoai`;
+  const prdHref = `${home}#prd-files`;
   const mapApi = `${base}/v1/channels/map`;
   const saved = new Set(input.data.savedPaths);
   const links = linkRows(input.data.rows, input.data.projects);
@@ -192,7 +206,7 @@ export function renderAtlasPage(input: { data: AtlasData; playgroundBase: string
   const body = `<div class="wrap">
     <header class="page-head">
       <div>
-        <h1>Bản đồ agent, PRD và repo</h1>
+        <h2>Bản đồ agent, PRD và repo</h2>
         <p class="lede">Chép @mã của một yêu cầu hay một repo, rồi dán vào hội thoại. Agent chỉ đọc đúng mục đó.</p>
       </div>
       <div class="actions"><a class="btn btn--primary" href="${escapeAttr(playgroundHref)}">Mở hội thoại</a></div>
@@ -242,15 +256,7 @@ export function renderAtlasPage(input: { data: AtlasData; playgroundBase: string
       <p class="empty" id="repo-none" hidden>Không có repo nào khớp bộ lọc.</p>
     </section>
   </div>`;
-  return renderShell({
-    base,
-    active: "map",
-    title: "Bản đồ",
-    description: "Agent con, bảng PRD đã tổng hợp và các repo đã index của product-ops.",
-    body,
-    css: ATLAS_CSS,
-    script: atlasScript(mapApi),
-  });
+  return { body, css: ATLAS_CSS, script: atlasScript(mapApi) };
 }
 
 const ATLAS_CSS = `
@@ -477,20 +483,18 @@ function formatTime(value: string): string {
 
 function savedFileLinks(prdHref: string, saved: ReadonlySet<string>, row: PrdRow): string {
   const itemPath = prdItemPath(row.id);
-  const file =
-    itemPath !== undefined && saved.has(itemPath)
-      ? `<a class="tag" href="${escapeAttr(`${prdHref}?file=${encodeURIComponent(itemPath)}`)}">File</a>`
-      : "";
+  const file = itemPath !== undefined && saved.has(itemPath) ? fileTag(prdHref, itemPath, "File") : "";
   const langs = row.passages
     .filter((passage) => passage.path !== "" && saved.has(passage.path))
-    .map((passage) => `<a class="tag" href="${escapeAttr(`${prdHref}?file=${encodeURIComponent(passage.path)}`)}">${escapeText(passage.lang)}</a>`)
+    .map((passage) => fileTag(prdHref, passage.path, passage.lang))
     .join("");
   const pagePath = row.link === "" ? undefined : prdPageIndexPath(row.link);
-  const page =
-    pagePath !== undefined && saved.has(pagePath)
-      ? `<a class="tag" href="${escapeAttr(`${prdHref}?file=${encodeURIComponent(pagePath)}`)}">Trang</a>`
-      : "";
+  const page = pagePath !== undefined && saved.has(pagePath) ? fileTag(prdHref, pagePath, "Trang") : "";
   return `${file}${langs}${page}`;
+}
+
+function fileTag(prdHref: string, path: string, label: string): string {
+  return `<a class="tag" href="${escapeAttr(prdFileHref(prdHref, path))}">${escapeText(label)}</a>`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

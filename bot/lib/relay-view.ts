@@ -1,17 +1,28 @@
 import type { RelayDirectory, RelayStatus } from "./relay-runner";
-import { refreshIcon, renderShell } from "./ui-shell";
+import { refreshIcon, renderShell, type BoardPart } from "./ui-shell";
 
 export function renderRelayPage(input: { playgroundBase: string; status: RelayStatus; directory: RelayDirectory }): string {
-  const playgroundHref = `${input.playgroundBase}/playground`;
+  const part = renderRelayPart(input);
+  return renderShell({
+    base: input.playgroundBase,
+    title: "Lark relay",
+    description: "Trạng thái, log và tin gần đây của Lark relay trong product-ops.",
+    body: part.body,
+    css: part.css,
+    script: part.script,
+  });
+}
+
+export function renderRelayPart(input: { playgroundBase: string; status: RelayStatus; directory: RelayDirectory }): BoardPart {
   const api = `${input.playgroundBase}/v1/channels/lark-relay`;
   const initial = JSON.stringify(input.status).replace(/</g, "\\u003c");
   const initialDirectory = JSON.stringify(input.directory).replace(/</g, "\\u003c");
   const body = `<div class="wrap">
     <header class="page-head">
       <div>
-        <h1>Lark relay</h1>
+        <h2>Lark relay</h2>
         <p class="phase-line"><span id="phase" class="pill">…</span></p>
-        <p class="lede">Đọc <strong id="chat"></strong> bằng user token <span id="interval"></span>. Mỗi tin mới được agent <code>lark-relay</code> tóm tắt, rồi bot gửi bản tóm tắt cho bạn. Khởi động lại để đọc ngay.</p>
+        <p class="lede">Đọc <strong id="chat"></strong> bằng user token <span id="interval"></span>. Mỗi tin mới đi qua classify rồi output. output gọi relay-forward để bot gửi bản tóm tắt cho bạn. Khởi động lại để đọc ngay.</p>
       </div>
       <div class="actions">
         <button type="button" class="btn btn--primary" id="power" data-action="start">Bật relay</button>
@@ -66,15 +77,7 @@ export function renderRelayPage(input: { playgroundBase: string; status: RelaySt
       <div id="recent"></div>
     </section>
   </div>`;
-  return renderShell({
-    base: input.playgroundBase,
-    active: "relay",
-    title: "Lark relay",
-    description: "Trạng thái, log và tin gần đây của Lark relay trong product-ops.",
-    body,
-    css: RELAY_CSS,
-    script: relayScript(api, playgroundHref, initial, initialDirectory),
-  });
+  return { body, css: RELAY_CSS, script: relayScript(api, initial, initialDirectory) };
 }
 
 const RELAY_CSS = `
@@ -112,11 +115,10 @@ td .mono { color: var(--muted); font-size: 12px; }
 @media (max-width: 640px) { .terminal { height: 320px; } .facts { grid-template-columns: 1fr; } .facts dt { padding-bottom: 0; border-bottom: 0; } }
 `;
 
-function relayScript(api: string, playground: string, initial: string, initialDirectory: string): string {
+function relayScript(api: string, initial: string, initialDirectory: string): string {
   return `
 (() => {
   const api = ${JSON.stringify(api)};
-  const playground = ${JSON.stringify(playground)};
   let status = ${initial};
   let directory = ${initialDirectory};
   const selected = new Set();
@@ -177,7 +179,7 @@ function relayScript(api: string, playground: string, initial: string, initialDi
     $("recent").innerHTML = s.recent.length === 0
       ? '<p class="empty">Chưa có tin nào từ các cuộc hội thoại đang theo dõi.</p>'
       : '<div class="table-scroll"><table class="data"><thead><tr><th>Lúc</th><th>Hội thoại</th><th>Người gửi</th><th>Nội dung</th><th>Trạng thái</th><th>Phiên</th></tr></thead><tbody>' +
-        s.recent.map((r) => "<tr><td class=\\"mono\\">" + esc(time(r.at)) + "</td><td>" + esc(r.chatName || r.chatId || "—") + '</td><td class="sender">' + esc(r.senderName || "—") + "<small>" + esc(r.messageId) + '</small></td><td class="preview" title="' + esc(r.preview) + '">' + esc(r.preview) + '</td><td><span class="pill ' + (statusTone[r.status] || "") + '">' + esc(statusLabel[r.status] || r.status) + "</span>" + (r.note ? ' <span class="mono">' + esc(r.note) + "</span>" : "") + "</td><td>" + (r.sessionId ? '<a class="open-link" href="' + esc(playground + "?sessionId=" + encodeURIComponent(r.sessionId)) + '">Mở phiên</a>' : "—") + "</td></tr>").join("") +
+        s.recent.map((r) => "<tr><td class=\\"mono\\">" + esc(time(r.at)) + "</td><td>" + esc(r.chatName || r.chatId || "—") + '</td><td class="sender">' + esc(r.senderName || "—") + "<small>" + esc(r.messageId) + '</small></td><td class="preview" title="' + esc(r.preview) + '">' + esc(r.preview) + '</td><td><span class="pill ' + (statusTone[r.status] || "") + '">' + esc(statusLabel[r.status] || r.status) + "</span>" + (r.note ? ' <span class="mono">' + esc(r.note) + "</span>" : "") + "</td><td>" + (r.sessionId ? '<a class="open-link" href="#hoi-thoai" data-open-session="' + esc(r.sessionId) + '">Mở phiên</a>' : "—") + "</td></tr>").join("") +
         "</tbody></table></div>";
   }
 

@@ -2,7 +2,7 @@ import { defineEval } from "@grok/agent-sdk/evals";
 
 export default defineEval({
   tags: ["smoke", "lark-relay"],
-  description: "Event từ listener được giao cho lark-relay, và bản tóm tắt đi vào relay-forward.",
+  description: "Tin listener đi classify rồi output, và bản tóm tắt đi vào relay-forward.",
   async test(t) {
     await t.send(
       [
@@ -20,6 +20,9 @@ export default defineEval({
       ].join("\n"),
     );
     t.succeeded();
+    t.calledSubagent("classify");
+    t.calledSubagent("output");
+    t.notEvent("subagent.called", { data: { name: "lark-relay" } });
     t.calledTool("relay-forward", { input: { messageId: "om_evalsmoke0001" } });
     t.notCalledTool("lark");
   },
