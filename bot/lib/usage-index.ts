@@ -153,6 +153,7 @@ export function renderUsagePage(input: {
   const part = renderUsagePart(input);
   return renderShell({
     base: input.playgroundBase,
+    current: "token",
     title: "Token",
     description: "Token và chi phí Cursor theo từng hội thoại của product-ops.",
     body: part.body,
@@ -176,7 +177,7 @@ export function renderUsagePart(input: {
   const body = input.rows
     .map((row) => {
       const label = row.title || row.preview || row.sessionId;
-      const href = "#hoi-thoai";
+      const href = `/?session=${encodeURIComponent(row.sessionId)}#hoi-thoai`;
       const charge = cursorCharge(row);
       const text = `${label} ${row.sessionId} ${row.channelId} ${row.purpose}`.toLowerCase();
       const purpose = row.purpose === "live" ? "ok" : row.purpose === "eval" ? "warn" : "";
@@ -234,6 +235,7 @@ export function renderUsagePart(input: {
       <ul>
         <li>Input chưa nằm trong cache: $4 cho 1 triệu token. Cache đọc: $1. Output: $12.</li>
         <li>Input trong log đã gồm phần cache đọc, nên phần cache chỉ được tính một lần.</li>
+        <li>Input của một hội thoại là tổng từng lần gọi model. Sáu lần gọi lại cả prompt thì input thành sáu lần số đó.</li>
         <li>Reasoning nằm trong output. Cache ghi không có đơn giá trên model này.</li>
         <li>Lượt có input trên 256 nghìn token dùng đơn giá Fast 500k.</li>
       </ul>

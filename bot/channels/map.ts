@@ -2,16 +2,18 @@ import { defineChannel, GET, POST } from "@grok/agent-sdk/channels";
 import * as z from "zod/v4";
 import { readAtlasProjects } from "../lib/atlas";
 import { listBots, readAgentResult, readBotRoster, readContinuationToken, readSessionTrails, readTalk } from "../lib/bot-roster";
-import { redirectHome, renderDashboard } from "../lib/dashboard";
+import { redirectPath, renderPrdBoard, renderRoomBoard, renderTokenBoard } from "../lib/dashboard";
 import { loadRoomCards } from "../lib/room-card";
 import { labelKey } from "../lib/room-mark";
-import { relayDirectory, relayStatus } from "../lib/relay-runner";
 import { loadUsageIndex } from "../lib/usage-index";
 import { analyzeRepo, readAnalyzedLabels } from "../lib/gitnexus-run";
 import { featureKeywords, readRepoIdentity } from "../lib/project-index";
-import { ensurePrdOutline, listSavedPrdFiles, listSavedPrdPaths, loadPrdDigest, parsePrdSource, persistPrdDigest, type PrdFiles } from "../lib/prd-store";
+import { ensurePrdOutline, listSavedPrdFiles, loadPrdDigest, parsePrdSource, persistPrdDigest, type PrdFiles } from "../lib/prd-store";
 import { omitPrdDocument, omitPrdPage, omitPrdRow, wikiToken } from "../lib/prd-text";
 import { suggestMentions } from "../lib/suggest";
+import { approveBundle, draftBundle, listCases, listPlans, markPlanDone, openPlan } from "../lib/plan-store";
+import { benchMessage } from "../lib/bench";
+import { readSessionTrace, saveCase } from "../lib/trace-log";
 
 const CATALOG_KEY = "projects/catalog";
 const FILE_SCOPE = { scope: "deployment" as const };
@@ -35,53 +37,47 @@ export default defineChannel({
       }),
       async handler(request, { params, query, host }) {
         const base = new URL(request.url).pathname.replace(/\/v1\/channels\/map\/board\/[^/]+\/?$/, "");
-        if (params.view === "atlas") return redirectHome(request, "ban-do");
-        if (params.view === "room") return redirectHome(request, "phong");
-        if (params.view === "prd") return redirectHome(request, "prd-files");
-        if (params.view !== "home") return new Response("Not found", { status: 404 });
-        const cardsPromise = loadRoomCards(host.kv, listBots());
-        const sessionsPromise = readSessionTrails();
-        const catalogPromise = host.kv.get(CATALOG_KEY);
-        const usagePromise = loadUsageIndex(
-          {
-            get: (key) => host.kv.get(key),
-            put: (key, value) => host.kv.put(key, value),
-          },
-          query.rebuild === "1",
-        );
-        const directoryPromise = relayDirectory();
-        await ensurePrdOutline(host.files);
-        const digest = await loadPrdDigest(host.files);
-        const savedPaths = await listSavedPrdPaths(host.files);
-        const files = await listSavedPrdFiles(host.files);
-        const requested = query.file?.trim() ?? "";
-        const known = requested === "" ? undefined : files.find((file) => file.path === requested);
-        const selectedFile = known ?? files[0];
-        const markdown = selectedFile === undefined ? "" : ((await host.files.read(selectedFile.path, FILE_SCOPE)) ?? "");
-        const loaded = readAtlasProjects(await catalogPromise);
-        const html = renderDashboard({
-          base,
-          cards: await cardsPromise,
-          sessions: await sessionsPromise,
-          selected: query.id,
-          atlas: {
-            projects: loaded.projects,
-            sources: digest.sources,
-            rows: digest.rows,
-            savedPaths,
-            catalogError: loaded.error,
-          },
-          files,
-          selectedFile,
-          markdown,
-          unknownFile: requested !== "" && known === undefined,
-          usage: await usagePromise,
-          relay: relayStatus(),
-          directory: await directoryPromise,
-        });
-        return new Response(html, {
-          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
-        });
+        const view = params.view;
+        if (view === "atlas" || view === "relay") return redirectPath("/");
+        if (view === "home" || view === "room" || view === "phong" || view === "hoi-thoai") {
+          const html = renderRoomBoard({
+            base,
+            cards: await loadRoomCards(host.kv, listBots()),
+            sessions: await readSessionTrails(),
+            selected: query.id,
+          });
+          return htmlResponse(html);
+        }
+        if (view === "prd") {
+          await ensurePrdOutline(host.files);
+          const files = await listSavedPrdFiles(host.files);
+          const requested = query.file?.trim() ?? "";
+          const known = requested === "" ? undefined : files.find((file) => file.path === requested);
+          const selectedFile = known ?? files[0];
+          const markdown = selectedFile === undefined ? "" : ((await host.files.read(selectedFile.path, FILE_SCOPE)) ?? "");
+          const html = renderPrdBoard({
+            base,
+            files,
+            selected: selectedFile,
+            markdown,
+            unknown: requested !== "" && known === undefined,
+          });
+          return htmlResponse(html);
+        }
+        if (view === "token") {
+          const html = renderTokenBoard({
+            base,
+            usage: await loadUsageIndex(
+              {
+                get: (key) => host.kv.get(key),
+                put: (key, value) => host.kv.put(key, value),
+              },
+              query.rebuild === "1",
+            ),
+          });
+          return htmlResponse(html);
+        }
+        return new Response("Not found", { status: 404 });
       },
     }),
     GET("/trail", {
@@ -100,6 +96,16 @@ export default defineChannel({
         const talk = await readTalk(session);
         if (talk === undefined) return Response.json({ error: "Không có phiên này." }, { status: 404 });
         return Response.json(talk, { headers: { "cache-control": "no-store" } });
+      },
+    }),
+    POST("/stop", {
+      bodySchema: z.object({
+        session: z.string().trim().regex(/^ses_[A-Za-z0-9]+$/),
+      }),
+      async handler(request, { body }) {
+        if (!sameOrigin(request)) return Response.json({ error: "Sai origin." }, { status: 403 });
+        const sent = await stopTalk(request, body.session);
+        return Response.json(sent.body, { status: sent.status, headers: { "cache-control": "no-store" } });
       },
     }),
     POST("/talk", {
@@ -122,12 +128,120 @@ export default defineChannel({
         return Response.json(await readAgentResult(query.session, query.agent), { headers: { "cache-control": "no-store" } });
       },
     }),
+    GET("/trace", {
+      querySchema: z.object({
+        session: z.string().max(80),
+      }),
+      async handler(_request, { query }) {
+        const trace = await readSessionTrace(query.session);
+        if (trace === undefined) return Response.json({ error: "Không có phiên này." }, { status: 404 });
+        return Response.json(trace, { headers: { "cache-control": "no-store" } });
+      },
+    }),
+    POST("/case", {
+      bodySchema: z.object({
+        session: z.string().trim().regex(/^ses_[A-Za-z0-9]+$/),
+        turn: z.number().int().min(1).max(50),
+        scope: z.enum(["agent", "session"]),
+        agent: z.string().trim().regex(/^[a-z0-9-]+$/).max(80).optional(),
+        grade: z.number().int().min(1).max(5),
+        note: z.string().max(2000).optional(),
+        wish: z.string().max(2000).optional(),
+      }),
+      async handler(request, { body }) {
+        if (!sameOrigin(request)) return Response.json({ error: "Sai origin." }, { status: 403 });
+        const note = body.note?.trim() ?? "";
+        if (body.grade <= 3 && note === "") return Response.json({ error: "Điểm từ 1 đến 3 cần một dòng điểm sai." }, { status: 400 });
+        if (body.scope === "agent") {
+          if (body.agent === undefined || !listBots().some((bot) => bot.id === body.agent)) {
+            return Response.json({ error: "Không có agent này." }, { status: 404 });
+          }
+        }
+        const saved = await saveCase({
+          scope: body.scope,
+          agent: body.agent ?? "",
+          sessionId: body.session,
+          turn: body.turn,
+          grade: body.grade,
+          note,
+          wish: body.wish?.trim() ?? "",
+        });
+        if ("error" in saved) return Response.json({ error: saved.error }, { status: 404 });
+        return Response.json(saved);
+      },
+    }),
+    GET("/cases", {
+      querySchema: z.object({
+        agent: z.string().trim().regex(/^[a-z0-9-]+$/).max(80),
+        all: z.string().optional(),
+      }),
+      async handler(_request, { query }) {
+        if (!listBots().some((bot) => bot.id === query.agent) || query.agent === "tuner") {
+          return Response.json({ error: "Không có agent này." }, { status: 404 });
+        }
+        const notes = await listCases(query.agent, query.all === "1");
+        const open = await openPlan(query.agent);
+        return Response.json({ notes, openPlan: open?.path ?? "" }, { headers: { "cache-control": "no-store" } });
+      },
+    }),
+    GET("/plans", {
+      querySchema: z.object({
+        all: z.string().optional(),
+      }),
+      async handler(_request, { query }) {
+        const plans = await listPlans(query.all === "1");
+        return Response.json({ plans }, { headers: { "cache-control": "no-store" } });
+      },
+    }),
+    POST("/plan", {
+      bodySchema: z.object({
+        agent: z.string().trim().regex(/^[a-z0-9-]+$/).max(80),
+        paths: z.array(z.string().trim().max(180)).min(1).max(20),
+      }),
+      async handler(request, { body }) {
+        if (!sameOrigin(request)) return Response.json({ error: "Sai origin." }, { status: 403 });
+        const draft = await draftBundle(body.agent, body.paths);
+        if ("error" in draft) return Response.json({ error: draft.error }, { status: 400 });
+        const sent = await sendTalk(request, benchMessage("tuner", draft.body), undefined);
+        if (!sent.body.ok || sent.body.sessionId === undefined) {
+          return Response.json({ error: sent.body.error || "Chưa lập được plan." }, { status: sent.status });
+        }
+        return Response.json({ ok: true, sessionId: sent.body.sessionId, file: draft.file, replaces: draft.replaces });
+      },
+    }),
+    POST("/plan/approve", {
+      bodySchema: z.object({
+        file: z.string().trim().max(180),
+      }),
+      async handler(request, { body }) {
+        if (!sameOrigin(request)) return Response.json({ error: "Sai origin." }, { status: 403 });
+        const next = await approveBundle(body.file);
+        if ("error" in next) return Response.json({ error: next.error }, { status: 400 });
+        const sent = await sendTalk(request, benchMessage("tuner", next.body), undefined);
+        if (!sent.body.ok || sent.body.sessionId === undefined) {
+          return Response.json({ error: sent.body.error || "Chưa duyệt được plan." }, { status: sent.status });
+        }
+        return Response.json({ ok: true, sessionId: sent.body.sessionId, file: next.file });
+      },
+    }),
+    POST("/plan/done", {
+      bodySchema: z.object({
+        file: z.string().trim().max(180),
+      }),
+      async handler(request, { body }) {
+        if (!sameOrigin(request)) return Response.json({ error: "Sai origin." }, { status: 403 });
+        const done = await markPlanDone(body.file);
+        if ("error" in done) return Response.json({ error: done.error }, { status: 400 });
+        return Response.json(done);
+      },
+    }),
     POST("/label", {
       bodySchema: z.object({
         id: z.string().trim().min(1).max(80),
         label: z.string().trim().max(80),
       }),
-      async handler(_request, { body, host }) {
+      async handler(request, { body, host }) {
+        if (!sameOrigin(request)) return Response.json({ error: "Sai origin." }, { status: 403 });
         const known = listBots().find((bot) => bot.id === body.id);
         if (known === undefined) return Response.json({ error: "Không có agent này." }, { status: 404 });
         if (body.label === "" || body.label === known.label) {
@@ -308,6 +422,12 @@ async function removePrdDocument(files: PrdFiles, id: string): Promise<{ error?:
   return { status: 200 };
 }
 
+function htmlResponse(html: string): Response {
+  return new Response(html, {
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -322,9 +442,28 @@ function sameOrigin(request: Request): boolean {
   }
 }
 
+async function stopTalk(request: Request, session: string): Promise<{ status: number; body: { ok: boolean; interrupted?: boolean; error?: string } }> {
+  const url = new URL(request.url);
+  const base = url.pathname.replace(/\/v1\/channels\/map\/stop\/?$/, "");
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  const cookie = request.headers.get("cookie");
+  const authorization = request.headers.get("authorization");
+  if (cookie !== null) headers.cookie = cookie;
+  if (authorization !== null) headers.authorization = authorization;
+  let response: Response;
+  try {
+    response = await fetch(`${url.origin}${base}/v1/session/${session}/stop`, { method: "POST", headers, body: "{}" });
+  } catch {
+    return { status: 502, body: { ok: false, error: "Chưa dừng được." } };
+  }
+  const result = (await response.json().catch(() => ({}))) as { interrupted?: boolean; message?: string };
+  if (!response.ok) return { status: response.status, body: { ok: false, error: result.message || "Chưa dừng được." } };
+  return { status: 200, body: { ok: true, interrupted: result.interrupted === true } };
+}
+
 async function sendTalk(request: Request, message: string, session: string | undefined): Promise<{ status: number; body: { ok: boolean; sessionId?: string; error?: string } }> {
   const url = new URL(request.url);
-  const base = url.pathname.replace(/\/v1\/channels\/map\/talk\/?$/, "");
+  const base = url.pathname.replace(/\/v1\/channels\/map\/.*$/, "");
   const headers: Record<string, string> = { "content-type": "application/json" };
   const cookie = request.headers.get("cookie");
   const authorization = request.headers.get("authorization");

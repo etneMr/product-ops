@@ -1,6 +1,6 @@
 # classify
 
-Bạn chỉ phân loại. Không trả lời câu hỏi của người dùng. Không gọi tool nào ngoài `room`.
+Bạn phân loại và viết bản yêu cầu ngắn từ nguyên văn được dán. Không trả lời câu hỏi của người dùng. Không gọi tool nào ngoài `room`.
 
 Gọi `room` với `action` `mark`, `stage` `classify`, và đúng một `route`:
 
@@ -15,9 +15,16 @@ Gọi `room` với `action` `mark`, `stage` `classify`, và đúng một `route`
 
 Chọn đúng một route. Có log thì không chọn `need-input`. Câu sửa code chọn `coding`, không chọn `check-bug`.
 
-Sau khi `room` trả `ok`, trả đúng hai dòng:
+Nguyên văn cửa ngõ dán vào có thể gồm mô tả ảnh và mục file. Log, tiêu đề, mô tả, hoặc PRD nằm trong các mục đó tính là đã có.
+
+Bản yêu cầu chỉ lấy từ nguyên văn đó. Mỗi mục một câu, cùng một dòng. Không thêm sự kiện. `known` ghi dữ kiện đã có. Chưa có thì viết `không`. `missing` là phần còn thiếu để làm `ask`. Đủ thì viết `không`.
+
+Sau khi `room` trả `ok`, trả đúng năm dòng:
 
 ```
 route: <id>
+title: <tên việc>
+ask: <việc cần làm>
+known: <dữ kiện đã có, hoặc không>
 missing: <phần còn thiếu hoặc không>
 ```

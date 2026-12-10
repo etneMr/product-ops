@@ -5,6 +5,7 @@ import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { OUTSIDE_NODES, ROOM_NODES } from "./department";
 import { relayStatus } from "./relay-runner";
+import { cursorCharge } from "./usage-index";
 
 /** A session quiet for this long is not still running a bot. */
 const FRESH_MS = 15 * 60 * 1000;
@@ -56,7 +57,7 @@ export async function readBotRoster(): Promise<BotSnapshot[]> {
   return rows;
 }
 
-async function sessionsDir(): Promise<string | undefined> {
+export async function sessionsDir(): Promise<string | undefined> {
   const base = fileURLToPath(new URL("../../.agent-serve", import.meta.url));
   if (!existsSync(base)) return undefined;
   for (const name of await readdir(base)) {
@@ -71,6 +72,7 @@ export type SessionTrail = {
   at: number;
   preview: string;
   names: string[];
+  running: boolean;
 };
 
 const TRAIL_LIMIT = 12;
@@ -97,15 +99,16 @@ export async function readSessionTrails(): Promise<SessionTrail[]> {
   const rows = await Promise.all(
     ranked.slice(0, TRAIL_LIMIT).map(async (row) => {
       const turn = await readTurn(row.file);
-      return { id: row.id, at: row.at, preview: turn.preview, names: turn.names };
+      return { id: row.id, at: row.at, preview: turn.preview, names: turn.names, running: turn.running };
     }),
   );
   trailCache = { at: Date.now(), rows };
   return rows;
 }
 
-async function readTurn(file: string): Promise<{ preview: string; names: string[] }> {
+async function readTurn(file: string): Promise<{ preview: string; names: string[]; running: boolean }> {
   let preview = "";
+  let open = 0;
   const names: string[] = [];
   const lines = readline.createInterface({
     input: createReadStream(file, { encoding: "utf8" }),
@@ -113,7 +116,7 @@ async function readTurn(file: string): Promise<{ preview: string; names: string[
   });
   try {
     for await (const line of lines) {
-      if (!line.includes("message.received") && !line.includes("subagent.called")) continue;
+      if (!line.includes("message.received") && !line.includes("subagent.called") && !line.includes("turn.started") && !line.includes("turn.completed") && !line.includes("turn.failed") && !line.includes("session.waiting") && !line.includes("session.completed") && !line.includes("session.failed")) continue;
       let event: TraceEvent;
       try {
         event = JSON.parse(line) as TraceEvent;
@@ -123,15 +126,21 @@ async function readTurn(file: string): Promise<{ preview: string; names: string[
       if (event.type === "message.received") {
         names.length = 0;
         const text = event.data?.text;
-        if (typeof text === "string" && text.trim() !== "") preview = clipPreview(text);
+        if (typeof text === "string" && text.trim() !== "") preview = clipPreview(presentUserText(text));
       } else if (event.type === "subagent.called" && event.data?.name) {
         names.push(event.data.name);
+      } else if (event.type === "turn.started") {
+        open += 1;
+      } else if (event.type === "turn.completed" || event.type === "turn.failed") {
+        open = Math.max(0, open - 1);
+      } else if (event.type === "session.waiting" || event.type === "session.completed" || event.type === "session.failed") {
+        open = 0;
       }
     }
   } finally {
     lines.close();
   }
-  return { preview, names };
+  return { preview, names, running: open > 0 };
 }
 
 function clipPreview(text: string): string {
@@ -140,46 +149,74 @@ function clipPreview(text: string): string {
 }
 
 export type AgentResult = {
-  kind: "lines" | "absent" | "static";
+  kind: "lines" | "absent";
   lines: string[];
+  input: string;
   route: string | null;
 };
 
-const RESULT_AGENTS = new Set(["classify", "judge", "output"]);
+const emptyResult = (lines: string[]): AgentResult => ({ kind: "absent", lines, input: "", route: null });
 
-/** Closing lines of classify, judge, or output for the session's latest user turn. */
+/** Input handed to one agent, and its reply, for the session's latest user turn. */
 export async function readAgentResult(sessionId: string, agent: string): Promise<AgentResult> {
-  if (!RESULT_AGENTS.has(agent)) return { kind: "static", lines: [], route: null };
-  if (!/^ses_[A-Za-z0-9]+$/.test(sessionId)) return { kind: "absent", lines: [], route: null };
+  if (!/^ses_[A-Za-z0-9]+$/.test(sessionId)) return emptyResult(["Không có phiên này."]);
   const dir = await sessionsDir();
   const file = dir === undefined ? undefined : path.join(dir, sessionId, "events.ndjson");
-  const text = file === undefined || !existsSync(file) ? undefined : await lastTaskText(file, agent);
-  if (text === undefined || text.trim() === "") return { kind: "absent", lines: [], route: null };
-  if (agent === "output") return { kind: "lines", lines: [clipResult(text.trim())], route: null };
-  const keys = agent === "classify" ? ["route", "missing"] : ["verdict", "note"];
-  const lines = keys.flatMap((key) => {
+  if (file === undefined || !existsSync(file)) return emptyResult(["Không có phiên này."]);
+  const turn = await readAgentTurn(file);
+  if (turn === undefined) return emptyResult(["Không đọc được phiên."]);
+  const mine = turn.agents.get(agent);
+  const input = composeInput(agent, turn, mine?.description ?? "");
+  const route = routeOf(turn.agents.get("classify")?.output ?? "");
+  if (!turn.order.includes(agent)) {
+    return { kind: "absent", lines: [skipReason(agent, turn.order)], input, route };
+  }
+  const text = mine?.output?.trim() ?? "";
+  if (text === "") {
+    return { kind: "absent", lines: ["Agent này đang chạy, chưa có câu trả lời."], input, route };
+  }
+  if (agent !== "classify" && agent !== "judge") {
+    return { kind: "lines", lines: [clipResult(text)], input, route };
+  }
+  const fields = agent === "classify" ? CLASSIFY_FIELDS : JUDGE_FIELDS;
+  const lines = fields.flatMap(([key, label]) => {
     const match = text.match(new RegExp(`^${key}:\\s*(.*)$`, "im"));
-    return match === null ? [] : [`${key}: ${match[1].trim()}`];
+    return match === null ? [] : [`${label}: ${match[1].trim()}`];
   });
-  const routeLine = lines.find((line) => line.startsWith("route:"));
-  const route = routeLine === undefined ? null : routeLine.slice("route:".length).trim();
-  return { kind: "lines", lines: lines.length > 0 ? lines : [clipResult(text.trim())], route: route === "" ? null : route };
+  return {
+    kind: "lines",
+    lines: lines.length > 0 ? lines : [clipResult(text)],
+    input,
+    route,
+  };
 }
+
+type AgentSlice = { description: string; output: string };
+
+type AgentTurn = {
+  user: string;
+  order: string[];
+  agents: Map<string, AgentSlice>;
+};
 
 type TaskLine = {
   type?: string;
   data?: {
+    text?: string;
     callId?: string;
     name?: string;
+    description?: string;
     toolName?: string;
-    calls?: { callId?: string; toolName?: string; args?: { subagentType?: string } }[];
+    calls?: { callId?: string; toolName?: string; args?: { subagentType?: string; description?: string } }[];
     output?: { conversationSteps?: { assistantMessage?: { text?: string } }[] };
   };
 };
 
-async function lastTaskText(file: string, agent: string): Promise<string | undefined> {
+async function readAgentTurn(file: string): Promise<AgentTurn | undefined> {
+  let user = "";
+  let order: string[] = [];
+  let agents = new Map<string, AgentSlice>();
   const names = new Map<string, string>();
-  const texts = new Map<string, string>();
   const lines = readline.createInterface({
     input: createReadStream(file, { encoding: "utf8" }),
     crlfDelay: Infinity,
@@ -195,19 +232,28 @@ async function lastTaskText(file: string, agent: string): Promise<string | undef
         continue;
       }
       if (event.type === "message.received") {
+        user = typeof event.data?.text === "string" ? event.data.text : "";
+        order = [];
+        agents = new Map();
         names.clear();
-        texts.clear();
         continue;
       }
       if (event.type === "actions.requested") {
         for (const call of event.data?.calls ?? []) {
           const name = call.args?.subagentType;
-          if (call.toolName === "task" && call.callId && name) names.set(call.callId, name);
+          if (call.toolName !== "task" || !call.callId || !name) continue;
+          names.set(call.callId, name);
+          const prior = agents.get(name);
+          agents.set(name, { description: call.args?.description?.trim() || prior?.description || "", output: prior?.output ?? "" });
         }
         continue;
       }
-      if (event.type === "subagent.called" && event.data?.callId && event.data.name) {
-        names.set(event.data.callId, event.data.name);
+      if (event.type === "subagent.called" && event.data?.name) {
+        if (event.data.callId) names.set(event.data.callId, event.data.name);
+        order.push(event.data.name);
+        const prior = agents.get(event.data.name);
+        const description = event.data.description?.trim() || prior?.description || "";
+        agents.set(event.data.name, { description, output: prior?.output ?? "" });
         continue;
       }
       if (event.type !== "action.result" || event.data?.toolName !== "task" || !event.data.callId) continue;
@@ -218,14 +264,59 @@ async function lastTaskText(file: string, agent: string): Promise<string | undef
         const value = step.assistantMessage?.text;
         if (typeof value === "string" && value.trim() !== "") last = value;
       }
-      if (last !== "") texts.set(name, last);
+      if (last === "") continue;
+      const prior = agents.get(name);
+      agents.set(name, { description: prior?.description ?? "", output: last });
     }
   } catch {
     return undefined;
   } finally {
     lines.close();
   }
-  return texts.get(agent);
+  return { user, order, agents };
+}
+
+function composeInput(agent: string, turn: AgentTurn, description: string): string {
+  const parts: string[] = [];
+  if (turn.user.trim() !== "") parts.push(`Tin:\n${clipResult(turn.user.trim())}`);
+  const classify = turn.agents.get("classify")?.output?.trim() ?? "";
+  if (agent !== "classify" && classify !== "") parts.push(`Phân loại:\n${clipResult(classify)}`);
+  const specialist = [...turn.agents.entries()].reverse().find(([name]) => !PASS_AGENTS.has(name));
+  if ((agent === "judge" || agent === "output") && specialist !== undefined && specialist[1].output.trim() !== "") {
+    parts.push(`Bản chuyên môn (${specialist[0]}):\n${clipResult(specialist[1].output.trim())}`);
+  }
+  const judge = turn.agents.get("judge")?.output?.trim() ?? "";
+  if (agent === "output" && judge !== "") parts.push(`Kiểm tra:\n${clipResult(judge)}`);
+  if (description !== "") parts.push(`Lệnh giao: ${description}`);
+  return parts.join("\n\n");
+}
+
+const CLASSIFY_FIELDS: [string, string][] = [
+  ["title", "tiêu đề"],
+  ["ask", "việc cần làm"],
+  ["known", "dữ kiện đã có"],
+  ["missing", "phần còn thiếu"],
+  ["route", "route"],
+];
+
+const JUDGE_FIELDS: [string, string][] = [
+  ["verdict", "verdict"],
+  ["note", "note"],
+];
+
+const PASS_AGENTS = new Set(["classify", "judge", "output", "lark-relay", "tuner"]);
+
+function routeOf(text: string): string | null {
+  const match = text.match(/^route:\s*(.*)$/im);
+  const route = match?.[1]?.trim() ?? "";
+  return route === "" ? null : route;
+}
+
+function skipReason(agent: string, order: string[]): string {
+  if (order.length === 0) return "Cửa ngõ trả lời câu này, không giao phòng.";
+  if (order.every((name) => name === "lark-relay")) return "Phiên chỉ chạy lark-relay, ngoài phòng.";
+  if (agent === "output") return `Đường dừng ở ${order.join(" → ")}. Chưa tới đầu ra.`;
+  return `Đường là ${order.join(" → ")}.`;
 }
 
 function clipResult(text: string): string {
@@ -290,57 +381,153 @@ export type TalkItem = {
   name: string;
 };
 
+export type TalkStatus = "running" | "done" | "cancelled" | "failed";
+
+export type TalkStep = {
+  at: string;
+  name: string;
+  detail: string;
+  ms: number;
+  open: boolean;
+};
+
+export type TalkMeter = {
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  reasoningTokens: number;
+  usd: number;
+};
+
 export type TalkTranscript = {
   id: string;
   items: TalkItem[];
   waiting: boolean;
+  status: TalkStatus;
+  startedAt: string;
+  endedAt: string;
+  meter: TalkMeter;
+  steps: TalkStep[];
 };
+
+type TalkCall = { callId?: string; toolName?: string; args?: Record<string, unknown> };
 
 type TalkLine = {
+  at?: string;
   type?: string;
-  data?: { text?: string; name?: string; description?: string; finishReason?: string };
+  data?: {
+    text?: string;
+    name?: string;
+    description?: string;
+    finishReason?: string;
+    status?: string;
+    callId?: string;
+    toolName?: string;
+    calls?: TalkCall[];
+    output?: unknown;
+    usage?: {
+      inputTokens?: number;
+      outputTokens?: number;
+      cacheReadTokens?: number;
+      reasoningTokens?: number;
+    };
+  };
 };
 
-/** User lines, thoughts, specialist runs, and spoken replies for one session. */
+type OpenStep = TalkStep & { callId: string };
+
+/** User lines, thoughts, specialist runs, spoken replies, and the work spine. */
 export async function readTalk(sessionId: string): Promise<TalkTranscript | undefined> {
   if (!/^ses_[A-Za-z0-9]+$/.test(sessionId)) return undefined;
   const dir = await sessionsDir();
   const file = dir === undefined ? undefined : path.join(dir, sessionId, "events.ndjson");
   if (file === undefined || !existsSync(file)) return undefined;
   const items: TalkItem[] = [];
+  const steps: OpenStep[] = [];
+  const pendingMs = new Map<string, number>();
+  const meter = { calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, reasoningTokens: 0, usd: 0 };
   let thought = "";
   let open = 0;
+  let status: TalkStatus = "done";
+  let startedAt = "";
+  let endedAt = "";
   const lines = readline.createInterface({
     input: createReadStream(file, { encoding: "utf8" }),
     crlfDelay: Infinity,
   });
   try {
     for await (const line of lines) {
-      if (!line.includes("message.received") && !line.includes("turn.started") && !line.includes("turn.completed") && !line.includes("reasoning.") && !line.includes("subagent.called") && !line.includes("message.completed") && !line.includes("session.waiting")) continue;
+      if (!talkLine(line)) continue;
       let event: TalkLine;
       try {
         event = JSON.parse(line) as TalkLine;
       } catch {
         continue;
       }
+      if (startedAt === "" && typeof event.at === "string") startedAt = event.at;
+      if (typeof event.at === "string") endedAt = event.at;
       if (event.type === "message.received" && event.data?.text) {
-        items.push({ kind: "user", text: clipTalk(event.data.text, 4000), name: "" });
+        items.push({ kind: "user", text: clipTalk(presentUserText(event.data.text), 4000), name: "" });
       } else if (event.type === "turn.started") {
         open += 1;
+        status = "running";
       } else if (event.type === "reasoning.appended" && typeof event.data?.text === "string") {
         thought = event.data.text;
       } else if (event.type === "reasoning.completed") {
         if (thought.trim() !== "") items.push({ kind: "thought", text: clipTalk(thought.trim(), 1200), name: "" });
         thought = "";
+      } else if (event.type === "actions.requested") {
+        for (const call of event.data?.calls ?? []) {
+          if (call.toolName === "task" || call.toolName === undefined) continue;
+          steps.push({ at: event.at ?? "", name: toolName(call), detail: toolDetail(call), ms: 0, open: false, callId: call.callId ?? "" });
+        }
       } else if (event.type === "subagent.called" && event.data?.name) {
-        items.push({ kind: "run", text: event.data.description?.trim() || event.data.name, name: event.data.name });
+        const callId = event.data.callId ?? "";
+        const step: OpenStep = {
+          at: event.at ?? "",
+          name: event.data.name,
+          detail: event.data.description?.trim() || "",
+          ms: pendingMs.get(callId) ?? 0,
+          open: true,
+          callId,
+        };
+        steps.push(step);
+        items.push({ kind: "run", text: step.detail || step.name, name: step.name });
+      } else if (event.type === "action.result" && event.data?.toolName === "task") {
+        const ms = durationOf(event.data.output);
+        const callId = event.data.callId ?? "";
+        const step = [...steps].reverse().find((row) => row.callId !== "" && row.callId === callId);
+        if (step === undefined) pendingMs.set(callId, ms);
+        else {
+          step.ms = ms;
+          step.open = false;
+        }
+      } else if (event.type === "subagent.completed") {
+        const callId = event.data?.callId ?? "";
+        const step = [...steps].reverse().find((row) => row.callId !== "" && row.callId === callId);
+        if (step !== undefined) step.open = false;
+      } else if (event.type === "model_call.completed" && event.data?.usage) {
+        meter.calls += 1;
+        meter.inputTokens += countOf(event.data.usage.inputTokens);
+        meter.outputTokens += countOf(event.data.usage.outputTokens);
+        meter.cacheReadTokens += countOf(event.data.usage.cacheReadTokens);
+        meter.reasoningTokens += countOf(event.data.usage.reasoningTokens);
       } else if (event.type === "message.completed" && event.data?.finishReason === "stop" && event.data.text) {
         const text = clipTalk(event.data.text, 4000);
         if (!items.some((item) => item.kind === "say" && item.text === text)) items.push({ kind: "say", text, name: "" });
       } else if (event.type === "turn.completed") {
         open = Math.max(0, open - 1);
-      } else if (event.type === "session.waiting") {
+        if (open === 0) status = "done";
+      } else if (event.type === "turn.failed") {
+        open = Math.max(0, open - 1);
+        if (open === 0) status = event.data?.status === "cancelled" ? "cancelled" : "failed";
+      } else if (event.type === "session.waiting" || event.type === "session.completed") {
         open = 0;
+        if (status === "running") status = "done";
+      } else if (event.type === "session.failed") {
+        open = 0;
+        status = "failed";
       }
     }
   } catch {
@@ -348,7 +535,72 @@ export async function readTalk(sessionId: string): Promise<TalkTranscript | unde
   } finally {
     lines.close();
   }
-  return { id: sessionId, items: items.slice(-200), waiting: open > 0 };
+  if (open > 0) status = "running";
+  for (const step of steps) {
+    if (status !== "running") step.open = false;
+  }
+  const charge = cursorCharge({
+    inputTokens: meter.inputTokens,
+    outputTokens: meter.outputTokens,
+    cacheReadTokens: meter.cacheReadTokens,
+    cacheWriteTokens: 0,
+    reasoningTokens: meter.reasoningTokens,
+  });
+  return {
+    id: sessionId,
+    items: items.slice(-200),
+    waiting: status === "running",
+    status,
+    startedAt,
+    endedAt,
+    meter: { ...meter, usd: charge.usd },
+    steps: steps.slice(-40).map(({ callId: _callId, ...step }) => step),
+  };
+}
+
+function talkLine(line: string): boolean {
+  return line.includes("message.received") || line.includes("turn.started") || line.includes("turn.completed") || line.includes("turn.failed") || line.includes("reasoning.") || line.includes("subagent.") || line.includes("message.completed") || line.includes("session.waiting") || line.includes("session.completed") || line.includes("session.failed") || line.includes("actions.requested") || line.includes("action.result") || line.includes("model_call.completed");
+}
+
+function toolName(call: TalkCall): string {
+  const args = call.args ?? {};
+  if (call.toolName === "read") return readLabel(stringOf(args.path));
+  if (call.toolName === "room" && args.action === "map") return "Sơ đồ phòng";
+  if (call.toolName === "room" && args.action === "mark") return "Ghi route";
+  if (call.toolName === "glob") return "Tìm file";
+  if (call.toolName === "relay-forward") return "Gửi Lark";
+  return call.toolName ?? "Tool";
+}
+
+function toolDetail(call: TalkCall): string {
+  const args = call.args ?? {};
+  if (call.toolName === "room" && args.action === "mark") return stringOf(args.route);
+  if (call.toolName === "glob") return clipTalk(stringOf(args.globPattern ?? args.pattern), 80);
+  return "";
+}
+
+function readLabel(filePath: string): string {
+  const parts = filePath.split("/");
+  const file = parts.at(-1) ?? "";
+  if (file === "SKILL.md") {
+    const folder = parts.at(-2);
+    return folder === undefined || folder === "" ? "Đọc skill" : `Đọc ${folder}`;
+  }
+  return file === "" ? "Đọc file" : `Đọc ${file}`;
+}
+
+function durationOf(output: unknown): number {
+  if (typeof output !== "object" || output === null || !("durationMs" in output)) return 0;
+  const ms = output.durationMs;
+  return typeof ms === "number" && Number.isFinite(ms) ? ms : 0;
+}
+
+function stringOf(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function countOf(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
 /** HTTP follow-up token for a chat session. Stays on the server. */
@@ -378,4 +630,32 @@ export async function readContinuationToken(sessionId: string): Promise<string |
 
 function clipTalk(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+}
+
+const IMAGE_MARK = "Ảnh đã tải lên từ khung playground.";
+const FILE_MARK = "File đã đính kèm.";
+const USER_PLACEHOLDERS = new Set(["Ảnh đính kèm.", "File đính kèm.", "Ảnh và file đính kèm."]);
+
+/** Hide the machine attachment block. The model still receives the full message. */
+function presentUserText(text: string): string {
+  const imageAt = text.indexOf(IMAGE_MARK);
+  const fileAt = text.indexOf(FILE_MARK);
+  const points = [imageAt, fileAt].filter((at) => at >= 0);
+  if (points.length === 0) return text;
+  const cut = Math.min(...points);
+  const head = text.slice(0, cut).trim();
+  const tail = text.slice(cut);
+  const names: string[] = [];
+  for (const match of tail.matchAll(/path\s+(\S+)/g)) {
+    const base = match[1]?.split(/[/\\]/).pop();
+    if (base) names.push(base);
+  }
+  for (const match of tail.matchAll(/^###\s+(.+)$/gm)) {
+    const name = match[1]?.trim();
+    if (name) names.push(name);
+  }
+  const body = USER_PLACEHOLDERS.has(head) ? "" : head;
+  if (names.length === 0) return body;
+  const line = `Đính kèm: ${names.join(", ")}`;
+  return body === "" ? line : `${body}\n\n${line}`;
 }

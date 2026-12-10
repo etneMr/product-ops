@@ -1,90 +1,95 @@
-import { renderAtlasPart, type AtlasData } from "./atlas";
 import type { SessionTrail } from "./bot-roster";
 import { renderPrdPart } from "./prd-view";
 import type { SavedPrdFile } from "./prd-store";
-import { renderRelayPart } from "./relay-view";
-import type { RelayDirectory, RelayStatus } from "./relay-runner";
 import type { RoomCard } from "./room-card";
 import { renderRoomPart } from "./room-view";
 import { renderTalkPart } from "./talk-view";
-import { renderShell, type BoardPart } from "./ui-shell";
+import { renderShell, type BoardPart, type ShellPage } from "./ui-shell";
 import { renderUsagePart, type UsageSession } from "./usage-index";
 
-export type DashboardInput = {
+export function renderRoomBoard(input: {
   base: string;
   cards: RoomCard[];
   sessions: SessionTrail[];
   selected?: string;
-  atlas: AtlasData;
-  files: SavedPrdFile[];
-  selectedFile?: SavedPrdFile;
-  markdown: string;
-  unknownFile: boolean;
-  usage: UsageSession[];
-  relay: RelayStatus;
-  directory: RelayDirectory;
-};
-
-export function renderDashboard(input: DashboardInput): string {
+}): string {
   const room = renderRoomPart({
     playgroundBase: input.base,
     cards: input.cards,
     sessions: input.sessions,
     selected: input.selected,
   });
-  const atlas = renderAtlasPart({ data: input.atlas, playgroundBase: input.base });
-  const prd = renderPrdPart({
-    playgroundBase: input.base,
-    files: input.files,
-    selected: input.selectedFile,
-    markdown: input.markdown,
-    unknown: input.unknownFile,
-  });
-  const usage = renderUsagePart({
-    rows: input.usage,
-    playgroundBase: input.base,
-    rebuildHref: `${input.base}/v1/channels/map/board/home?rebuild=1#token`,
-  });
-  const relay = renderRelayPart({
-    playgroundBase: input.base,
-    status: input.relay,
-    directory: input.directory,
-  });
   const talk = renderTalkPart(input.base);
-  const body = `<div class="wrap">
-    <header class="page-head">
-      <div>
-        <h1>Bảng điều khiển</h1>
-        <p class="lede">Phòng, hội thoại, bản đồ, file PRD, token và relay trên một trang.</p>
-      </div>
-    </header>
-  </div>
-  ${section("phong", room)}
-  ${section("hoi-thoai", talk)}
-  ${section("ban-do", atlas)}
-  ${section("prd-files", prd)}
-  ${section("token", usage)}
-  ${section("relay", relay)}`;
-  return renderShell({
+  return page({
     base: input.base,
-    title: "Bảng điều khiển",
-    description: "Phòng, hội thoại, bản đồ, file PRD, token và relay của product-ops.",
-    body,
-    css: `${DASH_CSS}${scope("phong", room.css)}${scope("hoi-thoai", talk.css)}${scope("ban-do", atlas.css)}${scope("prd-files", prd.css)}${scope("token", usage.css)}${scope("relay", relay.css)}`,
-    script: `${room.script}${talk.script}${atlas.script}${prd.script}${usage.script}${relay.script}`,
+    current: "room",
+    title: "Phòng",
+    description: "Sơ đồ phòng tiếp nhận và hội thoại của product-ops.",
+    body: `${section("phong", room)}${section("hoi-thoai", talk)}`,
+    css: `${DASH_CSS}${scope("phong", room.css)}${scope("hoi-thoai", talk.css)}`,
+    script: `${room.script}${talk.script}`,
   });
 }
 
-export function redirectHome(request: Request, hash: string): Response {
-  const url = new URL(request.url);
-  const base = url.pathname.replace(/\/v1\/channels\/(?:map|usage|lark-relay)\/board\/[^/]+\/?$/, "");
+export function renderPrdBoard(input: {
+  base: string;
+  files: SavedPrdFile[];
+  selected?: SavedPrdFile;
+  markdown: string;
+  unknown: boolean;
+}): string {
+  const prd = renderPrdPart({
+    playgroundBase: input.base,
+    files: input.files,
+    selected: input.selected,
+    markdown: input.markdown,
+    unknown: input.unknown,
+  });
+  return page({
+    base: input.base,
+    current: "prd",
+    title: "PRD",
+    description: "File markdown PRD mà prd-digest đã lưu.",
+    body: prd.body,
+    css: prd.css,
+    script: prd.script,
+  });
+}
+
+export function renderTokenBoard(input: { base: string; usage: UsageSession[] }): string {
+  const usage = renderUsagePart({
+    rows: input.usage,
+    playgroundBase: input.base,
+    rebuildHref: "/token?rebuild=1",
+  });
+  return page({
+    base: input.base,
+    current: "token",
+    title: "Token",
+    description: "Token và chi phí Cursor theo từng hội thoại của product-ops.",
+    body: usage.body,
+    css: usage.css,
+    script: usage.script,
+  });
+}
+
+export function redirectPath(pathname: string): Response {
   return new Response(null, {
     status: 302,
-    headers: {
-      location: `${base}/v1/channels/map/board/home${url.search}#${hash}`,
-      "cache-control": "no-store",
-    },
+    headers: { location: pathname, "cache-control": "no-store" },
   });
+}
+
+function page(input: {
+  base: string;
+  current: ShellPage;
+  title: string;
+  description: string;
+  body: string;
+  css: string;
+  script: string;
+}): string {
+  return renderShell(input);
 }
 
 function section(id: string, part: BoardPart): string {
@@ -96,5 +101,6 @@ function scope(id: string, css: string): string {
 }
 
 const DASH_CSS = `
-.dash-section { scroll-margin-top: 72px; margin-top: 36px; }
+.dash-section { scroll-margin-top: 24px; }
+.dash-section + .dash-section { margin-top: 48px; }
 `;

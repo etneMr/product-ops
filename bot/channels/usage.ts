@@ -1,6 +1,6 @@
 import { defineChannel, GET } from "@grok/agent-sdk/channels";
 import * as z from "zod/v4";
-import { redirectHome } from "../lib/dashboard";
+import { redirectPath } from "../lib/dashboard";
 
 export default defineChannel({
   routes: [
@@ -8,9 +8,9 @@ export default defineChannel({
       querySchema: z.object({
         rebuild: z.string().optional(),
       }),
-      handler(request, { params }) {
+      handler(_request, { params, query }) {
         if (params.view !== "tokens") return new Response("Not found", { status: 404 });
-        return redirectHome(request, "token");
+        return redirectPath(query.rebuild === "1" ? "/token?rebuild=1" : "/token");
       },
     }),
   ],

@@ -19,10 +19,6 @@ export type RoomNode = {
   id: string;
   label: string;
   kind: RoomKind;
-  tools: string[];
-  skills: string[];
-  mcp: string[];
-  larkCli: boolean;
   empty?: boolean;
 };
 
@@ -42,6 +38,7 @@ export type RoomEdge = {
 export type RoomGate = {
   tool: string;
   actions?: string[];
+  stage?: "classify" | "judge";
   agents: string[];
   note: string;
 };
@@ -62,100 +59,20 @@ export const ROOM_ROUTES: RoomRouteSpec[] = [
 ];
 
 export const ROOM_NODES: RoomNode[] = [
-  {
-    id: CLASSIFY_ID,
-    label: "Phân loại",
-    kind: "classify",
-    tools: ["room"],
-    skills: ["intake"],
-    mcp: [],
-    larkCli: false,
-  },
-  {
-    id: "find-bug",
-    label: "Tìm log",
-    kind: "specialist",
-    tools: [],
-    skills: [],
-    mcp: [],
-    larkCli: false,
-  },
-  {
-    id: "check-bug",
-    label: "Đối chiếu",
-    kind: "specialist",
-    tools: [],
-    skills: [],
-    mcp: [],
-    larkCli: false,
-  },
-  {
-    id: "prd-digest",
-    label: "PRD",
-    kind: "specialist",
-    tools: ["lark", "prd-table"],
-    skills: ["prd-outline", "prd-fields", "lark"],
-    mcp: [],
-    larkCli: true,
-  },
-  {
-    id: "summarize-report",
-    label: "Tóm tắt",
-    kind: "specialist",
-    tools: [],
-    skills: [],
-    mcp: [],
-    larkCli: false,
-  },
-  {
-    id: "clarify",
-    label: "Làm rõ",
-    kind: "specialist",
-    tools: [],
-    skills: [],
-    mcp: [],
-    larkCli: false,
-  },
-  {
-    id: "coding",
-    label: "Sửa code",
-    kind: "specialist",
-    tools: [],
-    skills: [],
-    mcp: [],
-    larkCli: false,
-    empty: true,
-  },
-  {
-    id: JUDGE_ID,
-    label: "Kiểm tra",
-    kind: "judge",
-    tools: ["room"],
-    skills: [],
-    mcp: [],
-    larkCli: false,
-  },
-  {
-    id: OUTPUT_ID,
-    label: "Đầu ra",
-    kind: "output",
-    tools: ["relay-forward"],
-    skills: [],
-    mcp: [],
-    larkCli: false,
-  },
+  { id: CLASSIFY_ID, label: "Phân loại", kind: "classify" },
+  { id: "find-bug", label: "Tìm log", kind: "specialist" },
+  { id: "check-bug", label: "Đối chiếu", kind: "specialist" },
+  { id: "prd-digest", label: "PRD", kind: "specialist" },
+  { id: "summarize-report", label: "Tóm tắt", kind: "specialist" },
+  { id: "clarify", label: "Làm rõ", kind: "specialist" },
+  { id: "coding", label: "Sửa code", kind: "specialist", empty: true },
+  { id: JUDGE_ID, label: "Kiểm tra", kind: "judge" },
+  { id: OUTPUT_ID, label: "Đầu ra", kind: "output" },
 ];
 
 export const OUTSIDE_NODES: RoomNode[] = [
-  {
-    id: "lark-relay",
-    label: "lark-relay",
-    kind: "outside",
-    tools: [],
-    skills: [],
-    mcp: [],
-    larkCli: false,
-  },
+  { id: "lark-relay", label: "lark-relay", kind: "outside" },
+  { id: "tuner", label: "Tối ưu", kind: "outside" },
 ];
 
 export const ROOM_GATES: RoomGate[] = [
@@ -169,6 +86,25 @@ export const ROOM_GATES: RoomGate[] = [
     actions: ["chats", "messages", "reply", "send"],
     agents: ["prd-digest"],
     note: "Đọc và gửi tin Lark",
+  },
+  {
+    tool: "room",
+    actions: ["mark"],
+    stage: "classify",
+    agents: [CLASSIFY_ID],
+    note: "Ghi route của phiên",
+  },
+  {
+    tool: "room",
+    actions: ["mark"],
+    stage: "judge",
+    agents: [JUDGE_ID],
+    note: "Ghi verdict của phiên",
+  },
+  {
+    tool: "save-plan",
+    agents: ["tuner"],
+    note: "Ghi file plan. Không sửa prompt.",
   },
 ];
 

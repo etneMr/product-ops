@@ -14,7 +14,7 @@ import {
   subscribeChats,
   unsubscribeChats,
 } from "../lib/relay-runner";
-import { redirectHome } from "../lib/dashboard";
+import { redirectPath } from "../lib/dashboard";
 
 const noStore = { "cache-control": "no-store" };
 
@@ -32,9 +32,9 @@ export default defineChannel({
   routes: [
     GET("/board/:view", {
       querySchema: z.object({}),
-      handler(request, { params }) {
+      handler(_request, { params }) {
         if (params.view !== "status") return new Response("Not found", { status: 404 });
-        return redirectHome(request, "relay");
+        return redirectPath("/");
       },
     }),
     GET("/chats", {

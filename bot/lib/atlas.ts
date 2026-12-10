@@ -97,9 +97,8 @@ export function renderAtlasPage(input: { data: AtlasData; playgroundBase: string
 
 export function renderAtlasPart(input: { data: AtlasData; playgroundBase: string }): BoardPart {
   const base = input.playgroundBase;
-  const home = `${base}/v1/channels/map/board/home`;
-  const playgroundHref = `${home}#hoi-thoai`;
-  const prdHref = `${home}#prd-files`;
+  const playgroundHref = "/#hoi-thoai";
+  const prdHref = "/prd";
   const mapApi = `${base}/v1/channels/map`;
   const saved = new Set(input.data.savedPaths);
   const links = linkRows(input.data.rows, input.data.projects);

@@ -23,6 +23,10 @@ Run the CLI under Node, never Bun.
 - `bot/lib/` is shared code. Never discovered.
 - `evals/` is filesystem evals (`evals/evals.config.ts` required).
   Not `bot/evals/`. That path is ignored.
+- Each subagent has `evals/<id>.eval.ts`. Session notes live in `cases/`
+  and are not executed. `tuner` sits outside the room and writes
+  `cases/plans/`; it does not edit prompts. Convention:
+  `.cursor/skills/agent-cases/SKILL.md`.
 
 ## Do not
 
@@ -34,6 +38,7 @@ Run the CLI under Node, never Bun.
 
 ## Pointers
 
+- UI sáng, nét pixel, avatar robot: `.cursor/skills/ui-pixel/SKILL.md`
 - Package loop: `node_modules/@grok/agent-sdk/AGENTS.md`
 - Skills: `node_modules/@grok/agent-sdk/skills/` (`create-agent`, `deploy`, `evals`, `hillclimb`, `debug`)
 - Docs: `npx @grok/agent-sdk docs`

@@ -11,6 +11,7 @@ export function renderPrdFilesPage(input: {
   const part = renderPrdPart(input);
   return renderShell({
     base: input.playgroundBase,
+    current: "prd",
     title: "File PRD",
     description: "Đọc các file markdown PRD mà prd-digest đã lưu.",
     body: part.body,
@@ -27,7 +28,7 @@ export function renderPrdPart(input: {
   unknown: boolean;
 }): BoardPart {
   const base = input.playgroundBase;
-  const prdHref = `${base}/v1/channels/map/board/home#prd-files`;
+  const prdHref = "/prd";
   const groups = [
     { title: "Mục lục", kinds: ["index"] },
     { title: "Thay đổi", kinds: ["change"] },

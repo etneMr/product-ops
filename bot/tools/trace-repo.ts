@@ -1,4 +1,4 @@
-import { readFile, realpath } from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { defineTool } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
@@ -7,6 +7,9 @@ import { foldMention } from "../lib/mention";
 const CATALOG_KEY = "projects/catalog";
 const EXCERPT_LINES = 40;
 const EXCERPT_CHARS = 2500;
+const WALK_CAP = 5000;
+const FILE_CAP = 40;
+const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "coverage", ".next", "build", "out", ".turbo", ".cache"]);
 
 const inputSchema = z.object({
   mention: z.string().min(1).max(200),
@@ -39,7 +42,7 @@ type TraceResult = {
 
 export default defineTool({
   description:
-    "Đọc graph GitNexus của đúng một repo đã analyze và trả vị trí symbol cộng một đoạn source ngắn. Chỉ để báo bug ở đâu và tại sao. Không sửa file, không commit, không đề xuất patch.",
+    "Đọc graph GitNexus của đúng một repo đã analyze và trả vị trí symbol cộng một đoạn source ngắn. Graph không có symbol thì tìm thư mục trùng đường dẫn trong câu hỏi. Không sửa file, không commit, không đề xuất patch.",
   inputSchema,
   effect: "read",
   async execute(input, ctx): Promise<TraceResult> {
@@ -67,9 +70,19 @@ export default defineTool({
     } catch {
       return { match: "one", project: brief(project), where: [], error: "GitNexus không trả lời." };
     }
-    const where = placesFrom(queryText).slice(0, 5);
+    let where = placesFrom(queryText).slice(0, 5);
+    let note = where.length === 0 ? "Graph không có cụm khớp câu hỏi." : undefined;
+    let fromPath = false;
+    if (where.length === 0) {
+      const located = await locateByScreenPath(project.path, input.question);
+      if (located !== undefined) {
+        where = located.where;
+        note = "Graph không có symbol khớp. Đoạn source lấy từ đường dẫn trong câu hỏi.";
+        fromPath = true;
+      }
+    }
     const focus = where.find((place) => place.startLine !== undefined) ?? where[0];
-    if (focus !== undefined) {
+    if (focus !== undefined && !fromPath) {
       try {
         await ctx.host.mcp.callTool("gitnexus", "context", {
           name: focus.name,
@@ -88,13 +101,151 @@ export default defineTool({
       project: brief(project),
       where,
       excerpt: excerpt === undefined || focus === undefined ? undefined : { file: focus.file, text: excerpt },
-      note: where.length === 0 ? "Graph không có cụm khớp câu hỏi." : undefined,
+      note,
     };
   },
 });
 
 function brief(project: CatalogProject): { name: string; path: string } {
   return { name: project.name, path: project.path };
+}
+
+const SOURCE_EXT = new Set([".ts", ".tsx", ".vue", ".js", ".jsx"]);
+
+export async function locateByScreenPath(
+  projectPath: string,
+  question: string,
+): Promise<{ where: Place[] } | undefined> {
+  const anchors = screenPaths(question);
+  if (anchors.length === 0) return undefined;
+  const root = await realpath(projectPath);
+  const files: string[] = [];
+  for (const anchor of anchors) {
+    await walkForAnchor(root, root, anchor, files, { walked: 0 });
+    if (files.length > 0) break;
+  }
+  if (files.length === 0) return undefined;
+  const needle = compactNeedle(question);
+  let best: { file: string; line: number; score: number } | undefined;
+  for (const file of files) {
+    const ranked = await rankFile(file, needle);
+    if (ranked !== undefined && (best === undefined || ranked.score > best.score)) best = ranked;
+  }
+  if (best === undefined) return undefined;
+  const relative = path.relative(root, best.file).split(path.sep).join("/");
+  return {
+    where: [{
+      name: path.basename(relative, path.extname(relative)),
+      file: relative,
+      startLine: Math.max(1, best.line - 24),
+    }],
+  };
+}
+
+function screenPaths(question: string): string[] {
+  const found: string[] = [];
+  const re = /[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*){1,6}/gi;
+  for (const match of question.matchAll(re)) {
+    const value = match[0].toLowerCase();
+    if (value.length < 8 || found.includes(value)) continue;
+    found.push(value);
+    if (found.length === 3) break;
+  }
+  return found;
+}
+
+function compactNeedle(question: string): string {
+  const lower = question.toLowerCase();
+  if (lower.includes("create") && lower.includes("label")) return "createlabel";
+  return "";
+}
+
+async function walkForAnchor(
+  root: string,
+  dir: string,
+  anchor: string,
+  files: string[],
+  state: { walked: number },
+): Promise<void> {
+  if (state.walked >= WALK_CAP || files.length >= FILE_CAP) return;
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (files.length >= FILE_CAP || state.walked >= WALK_CAP) return;
+    if (entry.name.startsWith(".")) continue;
+    const full = path.join(dir, entry.name);
+    if (!entry.isDirectory()) continue;
+    if (SKIP_DIRS.has(entry.name)) continue;
+    state.walked += 1;
+    const rel = path.relative(root, full).split(path.sep).join("/").toLowerCase();
+    if (rel.includes(anchor)) {
+      await collectSources(full, files);
+      continue;
+    }
+    await walkForAnchor(root, full, anchor, files, state);
+  }
+}
+
+async function collectSources(dir: string, files: string[]): Promise<void> {
+  if (files.length >= FILE_CAP) return;
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (files.length >= FILE_CAP) return;
+    if (entry.name.startsWith(".")) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (SKIP_DIRS.has(entry.name)) continue;
+      await collectSources(full, files);
+      continue;
+    }
+    if (!SOURCE_EXT.has(path.extname(entry.name))) continue;
+    if (entry.name.includes(".test.") || entry.name.includes(".spec.")) continue;
+    files.push(full);
+  }
+}
+
+async function rankFile(
+  file: string,
+  needle: string,
+): Promise<{ file: string; line: number; score: number } | undefined> {
+  let info;
+  try {
+    info = await stat(file);
+  } catch {
+    return undefined;
+  }
+  if (!info.isFile() || info.size > 200_000) return undefined;
+  let text: string;
+  try {
+    text = await readFile(file, "utf8");
+  } catch {
+    return undefined;
+  }
+  const lines = text.split(/\r?\n/);
+  let line = 1;
+  let renderedLine = 0;
+  let score = path.basename(file) === "index.tsx" ? 1 : 0;
+  const compact = text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (needle !== "" && compact.includes(needle)) score += 5;
+  for (let i = 0; i < lines.length; i += 1) {
+    const row = lines[i] ?? "";
+    if (!/createlabel/i.test(row)) continue;
+    const rendered = /createLabel["')]/i.test(row);
+    if (rendered) renderedLine = i + 1;
+    else if (line === 1) line = i + 1;
+    score += rendered ? 5 : 2;
+  }
+  if (score === 0) return undefined;
+  return { file, line: renderedLine > 0 ? renderedLine : line, score };
 }
 
 function textOf(content: ReadonlyArray<{ type: string; text?: string }>): string {

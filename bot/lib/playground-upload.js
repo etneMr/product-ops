@@ -322,23 +322,19 @@
     const base = location.pathname.replace(/\/playground\/?.*$/, "");
     const nav = document.createElement("aside");
     nav.className = "product-ops-nav";
-    const home = `${base}/v1/channels/map/board/home`;
+    const home = "/";
     const chat = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11a1 1 0 0 1 1 1V10a1 1 0 0 1-1 1H6.8L3.5 13.2V11h-1a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
     const token = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 6.2h6M5 8.5h4.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
-    const map = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5 6 2.2l4 1.6 3.5-1.3v10.1L10 14l-4-1.6-3.5 1.3V3.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6 2.2v10.2M10 3.8v10.2" stroke="currentColor" stroke-width="1.4"/></svg>`;
     const doc = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.2h5.2L12.8 6v7.8H4V2.2Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M9.1 2.5V6H12.6M6 8.6h4M6 11h2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
     const room = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="3" width="4.2" height="3.2" rx=".6" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="10" y="6.4" width="4.2" height="3.2" rx=".6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 4.6h2.2a2 2 0 0 1 2 2V8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`;
-    const relay = `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="2.6" width="12.4" height="10.8" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m4.6 6.4 2 1.6-2 1.6M8.4 10h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-    const jump = (hash, tone, icon, label) => `<a href="${home}#${hash}" target="_top"><span class="app-ico" style="--tone:${tone}">${icon}</span><span>${label}</span></a>`;
+    const item = (href, tone, icon, label) => `<a href="${href}" target="_top"><span class="app-ico" style="--tone:${tone}">${icon}</span><span>${label}</span></a>`;
     const botIds = ["find-bug", "check-bug", "summarize-report", "prd-digest", "lark-relay"];
     const botHtml = botIds.map((id) => {
       const inner = `<span class="bot-dot" aria-hidden="true"></span><span class="bot-name">${id}</span><span class="bot-state">Rảnh</span>`;
-      const row = id === "lark-relay"
-        ? `<a class="bot" href="${home}#relay" target="_top" data-bot="${id}" data-state="free">${inner}</a>`
-        : `<div class="bot" data-bot="${id}" data-state="free">${inner}</div>`;
-      return `<li>${row}</li>`;
+      return `<li><div class="bot" data-bot="${id}" data-state="free">${inner}</div></li>`;
     }).join("");
-    nav.innerHTML = `<a class="brand" href="${home}" target="_top"><span class="mark" aria-hidden="true">po</span><span>product-ops</span></a><p class="side-label">Agent</p><ul class="bot-list" data-bots="${base}/v1/channels/map/bots">${botHtml}</ul><nav class="side-foot" aria-label="Điều hướng chính">${jump("phong", "#7c5cbf", room, "Phòng")}${jump("hoi-thoai", "#3370ff", chat, "Hội thoại")}${jump("ban-do", "#14a38b", map, "Bản đồ")}${jump("prd-files", "#f07c13", doc, "PRD")}${jump("token", "#2f9e44", token, "Token")}${jump("relay", "#4e5969", relay, "Relay")}</nav>`;
+    const roomGroup = `<div class="nav-group" aria-label="Phòng và hội thoại">${item("/#phong", "#7c5cbf", room, "Phòng")}${item("/#hoi-thoai", "#3370ff", chat, "Hội thoại")}</div>`;
+    nav.innerHTML = `<a class="brand" href="${home}" target="_top"><span class="mark" aria-hidden="true">po</span><span>product-ops</span></a><p class="side-label">Agent</p><ul class="bot-list" data-bots="${base}/v1/channels/map/bots">${botHtml}</ul><nav class="side-foot" aria-label="Điều hướng chính">${roomGroup}${item("/prd", "#f07c13", doc, "PRD")}${item("/token", "#2f9e44", token, "Token")}</nav>`;
     watchBots(nav);
     const font = document.createElement("link");
     font.rel = "stylesheet";
@@ -361,6 +357,7 @@
       .product-ops-nav .bot[data-state="running"] .bot-state { color: #1f8a3a; font-weight: 500; }
       .product-ops-nav a.bot:hover { background: #eff0f1; }
       .product-ops-nav .side-foot { margin-top: auto; padding-top: 12px; display: grid; gap: 2px; border-top: 1px solid #e5e6eb; }
+      .product-ops-nav .nav-group { display: grid; gap: 2px; margin-bottom: 8px; padding: 4px; border-radius: 10px; background: #e8eaee; }
       .product-ops-nav nav a { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 8px; border-radius: 6px; color: #1f2329; text-decoration: none; transition: background-color 150ms; }
       .product-ops-nav .app-ico { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 5px; background: var(--tone); color: #fff; }
       .product-ops-nav .app-ico svg { width: 13px; height: 13px; }

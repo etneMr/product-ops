@@ -1,12 +1,15 @@
 import { listBots } from "./bot-roster";
+import { OUTSIDE_NODES, ROOM_NODES, type RoomKind } from "./department";
 
-export type NavKey = "phong" | "hoi-thoai" | "ban-do" | "prd-files" | "token" | "relay";
+export type NavKey = "phong" | "hoi-thoai" | "prd-files" | "token";
+export type ShellPage = "room" | "prd" | "token";
 
 export type ShellInput = {
   base: string;
   title: string;
   description: string;
   body: string;
+  current?: ShellPage;
   css?: string;
   script?: string;
 };
@@ -17,33 +20,33 @@ export type BoardPart = {
   script: string;
 };
 
-export function navItems(base: string): { key: NavKey; label: string; href: string; icon: string; tone: string }[] {
-  const home = `${base}/v1/channels/map/board/home`;
+export function navItems(_base: string): { key: NavKey; label: string; href: string; icon: string; tone: string; group?: "room" }[] {
   return [
-    { key: "phong", label: "Phòng", href: `${home}#phong`, icon: roomIcon(), tone: "#7c5cbf" },
-    { key: "hoi-thoai", label: "Hội thoại", href: `${home}#hoi-thoai`, icon: chatIcon(), tone: "#3370ff" },
-    { key: "ban-do", label: "Bản đồ", href: `${home}#ban-do`, icon: mapIcon(), tone: "#14a38b" },
-    { key: "prd-files", label: "PRD", href: `${home}#prd-files`, icon: docIcon(), tone: "#f07c13" },
-    { key: "token", label: "Token", href: `${home}#token`, icon: tokenIcon(), tone: "#2f9e44" },
-    { key: "relay", label: "Relay", href: `${home}#relay`, icon: relayIcon(), tone: "#4e5969" },
+    { key: "phong", label: "Phòng", href: "/#phong", icon: roomIcon(), tone: "#7c5cbf", group: "room" },
+    { key: "hoi-thoai", label: "Hội thoại", href: "/#hoi-thoai", icon: chatIcon(), tone: "#3370ff", group: "room" },
+    { key: "prd-files", label: "PRD", href: "/prd", icon: docIcon(), tone: "#f07c13" },
+    { key: "token", label: "Token", href: "/token", icon: tokenIcon(), tone: "#2f9e44" },
   ];
 }
 
+function renderNav(current: ShellPage | undefined): string {
+  const link = (item: ReturnType<typeof navItems>[number]) => {
+    const on =
+      (current === "room" && item.key === "phong") ||
+      (current === "prd" && item.key === "prd-files") ||
+      (current === "token" && item.key === "token");
+    return `<a href="${escapeAttr(item.href)}"${on ? ' aria-current="page"' : ""}><span class="app-ico" style="--tone:${item.tone}">${item.icon}</span><span>${escapeText(item.label)}</span></a>`;
+  };
+  const items = navItems("");
+  const room = items.filter((item) => item.group === "room").map(link).join("");
+  const rest = items.filter((item) => item.group !== "room").map(link).join("");
+  return `<div class="nav-group" aria-label="Phòng và hội thoại">${room}</div>${rest}`;
+}
+
 export function renderShell(input: ShellInput): string {
-  const home = `${input.base}/v1/channels/map/board/home`;
-  const links = navItems(input.base)
-    .map(
-      (item) =>
-        `<a href="${escapeAttr(item.href)}"><span class="app-ico" style="--tone:${item.tone}">${item.icon}</span><span>${escapeText(item.label)}</span></a>`,
-    )
-    .join("");
-  const bots = listBots().map((bot) => {
-    const inner = `<span class="bot-dot" aria-hidden="true"></span><span class="bot-name">${escapeText(bot.label)}</span><span class="bot-state">Rảnh</span>`;
-    const row = bot.id === "lark-relay"
-      ? `<a class="bot" href="${escapeAttr(`${home}#relay`)}" data-bot="${bot.id}" data-state="free">${inner}</a>`
-      : `<div class="bot" data-bot="${bot.id}" data-state="free">${inner}</div>`;
-    return `<li>${row}</li>`;
-  }).join("");
+  const home = "/";
+  const links = renderNav(input.current);
+  const bots = renderBotList();
   return `<!doctype html>
 <html lang="vi" data-type="software" data-radius="sharp">
 <head>
@@ -119,15 +122,19 @@ code, .mono { font-family: var(--font-mono); font-size: 12.5px; }
 .sidebar > .brand { padding: 0 8px; margin-bottom: 20px; }
 .side-label { margin: 0 0 8px; padding: 0 8px; color: var(--muted); font-size: 12px; font-weight: 500; }
 .bot-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; flex: 1; min-height: 0; overflow: auto; }
-.bot { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 34px; padding: 0 8px; border-radius: var(--r-md); color: var(--ink); text-decoration: none; font-size: 13px; }
+.bot-group { margin: 12px 0 2px; padding: 0 8px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.bot { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 0 8px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); text-decoration: none; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .bot-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bot-dot { width: 8px; height: 8px; border-radius: 99px; background: #c3c6cc; }
 .bot-state { color: var(--muted); font-size: 12px; }
+.bot-state:empty { display: none; }
 .bot[data-state="running"] .bot-dot { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 .bot[data-state="running"] .bot-state { color: var(--ok); font-weight: 500; }
-a.bot:hover { background: var(--hover); }
-a.bot[aria-current="page"] { background: #e6e8eb; }
+.bot[data-on-path="1"] .bot-dot { background: var(--run, var(--ok)); box-shadow: none; }
+.bot:hover { background: var(--hover); }
+.bot[aria-pressed="true"], a.bot[aria-current="page"] { background: #e6e8eb; font-weight: 500; }
 .side-foot { margin-top: auto; padding-top: 12px; display: grid; gap: 2px; border-top: 1px solid var(--line); }
+.nav-group { display: grid; gap: 2px; margin-bottom: 8px; padding: 4px; border-radius: 10px; background: #e8eaee; }
 .sidebar nav a { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 8px; border-radius: var(--r-md); color: var(--ink); text-decoration: none; font-size: 14px; font-weight: 400; transition: background-color 150ms var(--ease); }
 .app-ico { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 5px; background: var(--tone, var(--accent)); color: #fff; }
 .app-ico svg { width: 13px; height: 13px; }
@@ -223,7 +230,7 @@ table.data tfoot td { background: #f7f8fa; color: var(--ink); font-weight: 600; 
 @media (max-width: 1023px) {
   .sidebar { inset: 56px 0 0 0; width: auto; padding: 12px 16px; border-right: 0; transform: translateY(-8px); opacity: 0; visibility: hidden; transition: opacity 200ms var(--ease), transform 200ms var(--ease), visibility 0s linear 200ms; }
   .sidebar > .brand { display: none; }
-  .sidebar nav a, a.bot { min-height: 48px; font-size: 16px; }
+  .sidebar nav a, .bot { min-height: 48px; font-size: 16px; }
   body.nav-open .sidebar { opacity: 1; transform: none; visibility: visible; transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
   body.nav-open { overflow: hidden; }
   .topbar { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 var(--gutter); background: rgba(255,255,255,.94); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
@@ -256,7 +263,7 @@ const SHELL_SCRIPT = `
   toggle?.addEventListener("click", () => setNav(!document.body.classList.contains("nav-open")));
   document.addEventListener("keydown", (event) => { if (event.key === "Escape") setNav(false); });
   document.querySelector(".sidebar")?.addEventListener("click", (event) => {
-    const link = event.target instanceof Element ? event.target.closest("a") : null;
+    const link = event.target instanceof Element ? event.target.closest("a, button.bot") : null;
     if (link) setNav(false);
   });
   const bots = document.querySelector(".bot-list");
@@ -269,7 +276,7 @@ const SHELL_SCRIPT = `
         const on = byId.get(el.dataset.bot) === "running";
         el.dataset.state = on ? "running" : "free";
         const label = el.querySelector(".bot-state");
-        if (label) label.textContent = on ? "Đang chạy" : "Rảnh";
+        if (label) label.textContent = on ? "Đang chạy" : "";
       }
     };
     const load = async () => {
@@ -293,17 +300,56 @@ const SHELL_SCRIPT = `
     clearTimeout(timer);
     timer = setTimeout(() => { toast.hidden = true; }, tone === "bad" ? 6000 : 2400);
   };
-  const markNav = () => {
-    const hash = location.hash || "#phong";
-    for (const link of document.querySelectorAll(".side-foot a, a.bot")) {
+  const moved = { "prd-files": "/prd", token: "/token", "ban-do": "/", relay: "/" };
+  const hash = location.hash.replace("#", "");
+  if (document.getElementById("phong") && Object.prototype.hasOwnProperty.call(moved, hash)) {
+    location.replace(moved[hash]);
+    return;
+  }
+  const sections = ["phong", "hoi-thoai"];
+  const markSection = (id) => {
+    for (const link of document.querySelectorAll(".side-foot a")) {
       if (!(link instanceof HTMLAnchorElement)) continue;
       const href = link.getAttribute("href") || "";
-      if (href.endsWith(hash)) link.setAttribute("aria-current", "page");
-      else link.removeAttribute("aria-current");
+      if (href.endsWith("#" + id)) link.setAttribute("aria-current", "page");
+      else if (href.startsWith("/#")) link.removeAttribute("aria-current");
     }
   };
-  markNav();
-  window.addEventListener("hashchange", markNav);
+  const fromHash = () => {
+    const id = (location.hash || "#phong").replace("#", "");
+    if (sections.includes(id)) markSection(id);
+  };
+  const markVisible = () => {
+    const line = window.innerHeight * 0.22;
+    let best = "";
+    for (const id of sections) {
+      const section = document.getElementById(id);
+      if (section && section.getBoundingClientRect().top <= line) best = id;
+    }
+    if (best) markSection(best);
+  };
+  if (document.getElementById("phong")) {
+  fromHash();
+  window.addEventListener("hashchange", () => {
+    fromHash();
+    requestAnimationFrame(markVisible);
+  });
+  let spyTimer = 0;
+  const scheduleSpy = () => {
+    clearTimeout(spyTimer);
+    spyTimer = window.setTimeout(markVisible, 60);
+  };
+  document.addEventListener("scroll", scheduleSpy, { passive: true, capture: true });
+  window.addEventListener("scroll", scheduleSpy, { passive: true });
+  window.addEventListener("scrollend", markVisible);
+  requestAnimationFrame(markVisible);
+  }
+  document.addEventListener("click", (event) => {
+    const agent = event.target instanceof Element ? event.target.closest("[data-pick-agent]") : null;
+    if (agent instanceof HTMLElement && agent.dataset.pickAgent && !document.getElementById("room-app")) {
+      location.assign("/?id=" + encodeURIComponent(agent.dataset.pickAgent) + "#phong");
+    }
+  });
   document.addEventListener("click", (event) => {
     const button = event.target instanceof Element ? event.target.closest("[data-copy]") : null;
     if (!(button instanceof HTMLElement)) return;
@@ -316,6 +362,29 @@ const SHELL_SCRIPT = `
   });
 })();
 `;
+
+const KIND_LABEL: Record<RoomKind, string> = {
+  classify: "Phân loại",
+  specialist: "Chuyên môn",
+  judge: "Kiểm tra",
+  output: "Đầu ra",
+  outside: "Ngoài phòng",
+};
+
+function renderBotList(): string {
+  const labels = new Map(listBots().map((bot) => [bot.id, bot.label]));
+  const kinds: RoomKind[] = ["classify", "specialist", "judge", "output", "outside"];
+  const nodes = [...ROOM_NODES, ...OUTSIDE_NODES];
+  return kinds.map((kind) => {
+    const rows = nodes.filter((node) => node.kind === kind).map((node) => {
+      const label = labels.get(node.id) ?? node.label;
+      const inner = `<span class="bot-dot" aria-hidden="true"></span><span class="bot-name">${escapeText(label)}</span><span class="bot-state"></span>`;
+      const row = `<button type="button" class="bot" data-bot="${escapeAttr(node.id)}" data-pick-agent="${escapeAttr(node.id)}" data-state="free" aria-pressed="false">${inner}</button>`;
+      return `<li>${row}</li>`;
+    }).join("");
+    return rows === "" ? "" : `<li class="bot-group">${escapeText(KIND_LABEL[kind])}</li>${rows}`;
+  }).join("");
+}
 
 export function escapeText(value: string): string {
   return value.replace(/[&<>]/g, (char) => (char === "&" ? "&amp;" : char === "<" ? "&lt;" : "&gt;"));
@@ -347,10 +416,6 @@ function tokenIcon(): string {
 
 function roomIcon(): string {
   return `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="3" width="4.2" height="3.2" rx=".6" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="10" y="6.4" width="4.2" height="3.2" rx=".6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 4.6h2.2a2 2 0 0 1 2 2V8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`;
-}
-
-function mapIcon(): string {
-  return `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5 6 2.2l4 1.6 3.5-1.3v10.1L10 14l-4-1.6-3.5 1.3V3.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6 2.2v10.2M10 3.8v10.2" stroke="currentColor" stroke-width="1.4"/></svg>`;
 }
 
 function docIcon(): string {
