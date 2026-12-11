@@ -1,7 +1,19 @@
 import { defineTool } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
 import { ensurePrdOutline, loadPrdDigest, persistPrdDigest, PRD_INDEX_PATH, PRD_TABLE_PATH } from "../lib/prd-store";
-import { findPrdRow, matchPrdDocument, omitPrdDocument, parsePrdDigest, renderPrdAnswer, renderPrdDigest, renderPrdIndex, searchPrdRows } from "../lib/prd-text";
+import {
+  findPrdRow,
+  matchPrdDocument,
+  mergePrdDigest,
+  omitPrdDocument,
+  parsePrdDigest,
+  renderPrdAnswer,
+  renderPrdDigest,
+  renderPrdIndex,
+  searchPrdRows,
+  selectPrdDocument,
+  summarizeMergedPut,
+} from "../lib/prd-text";
 
 const inputSchema = z.object({
   action: z.enum(["get", "put", "find", "delete"]),
@@ -10,6 +22,7 @@ const inputSchema = z.object({
   query: z.string().min(1).optional(),
   source: z.string().min(1).optional(),
   full: z.boolean().optional(),
+  replace: z.boolean().optional(),
 });
 
 type PrdHit = {
@@ -37,7 +50,7 @@ type PrdTableResult = {
 
 export default defineTool({
   description:
-    "Mục lục PRD theo tài liệu và mục. Bản zh và bản en nằm ở file riêng. find nhận câu hỏi và trả tối đa 4 mục nhỏ theo từ khóa, câu yêu cầu, tên mục, và nguyên văn của đúng thẻ. Không chấm cả trang. saved true nghĩa là nguyên văn của thẻ đã có, không mở lại link. get với id trả một yêu cầu. get không id trả mục lục. get với full true trả markdown để cập nhật. put ghi mục lục, thay đổi, và từng file. delete nhận source là tên tài liệu và xóa mọi yêu cầu cùng nguyên văn của tài liệu đó. Chỉ gọi delete khi người dùng yêu cầu xóa.",
+    "Mục lục PRD theo tài liệu và mục. Mỗi thẻ có một khối nguyên văn. find nhận câu hỏi và trả tối đa 4 mục nhỏ theo từ khóa, câu yêu cầu, tên mục, và nguyên văn của đúng thẻ. Không chấm cả trang. saved true nghĩa là nguyên văn của thẻ đã có, không mở lại link. get với id trả một yêu cầu. get với source là URL hoặc tên trả markdown của riêng tài liệu đó. get không id trả mục lục ngắn. get với full true trả cả mục lục kèm nguyên văn, chỉ khi lập lại mọi tài liệu. put gộp các tài liệu có trong markdown và giữ tài liệu khác. replace true thay cả mục lục. Markdown không có thẻ, hoặc chuỗi bắt đầu bằng $file:, thì không ghi và mục lục giữ nguyên. delete nhận source là tên tài liệu và xóa mọi yêu cầu cùng nguyên văn của tài liệu đó. Chỉ gọi delete khi người dùng yêu cầu xóa.",
   inputSchema,
   needsApproval: (input) => input.action === "delete",
   effect: (input) => (input.action === "delete" ? "write" : input.action === "put" ? "idempotent" : "read"),
@@ -49,7 +62,7 @@ export default defineTool({
       const matches = found.matches.map((match) => ({
         link: match.row.link,
         saved: match.saved,
-        markdown: renderPrdAnswer(match.row, { lang: match.lang, excerpt: match.excerpt }),
+        markdown: renderPrdAnswer(match.row, { excerpt: match.excerpt }),
       }));
       return {
         action: "find",
@@ -64,6 +77,36 @@ export default defineTool({
     if (input.action === "get") {
       const digest = await loadPrdDigest(ctx.host.files);
       const id = input.id?.trim() ?? "";
+      const source = input.source?.trim() ?? "";
+      if (id === "" && source !== "") {
+        const picked = selectPrdDocument(digest.rows, source);
+        if ("choices" in picked) {
+          return {
+            action: "get",
+            path: PRD_INDEX_PATH,
+            found: false,
+            markdown: "Có nhiều tài liệu khớp. Hỏi người dùng chọn một tên.",
+            choices: picked.choices,
+            source,
+          };
+        }
+        if (picked.length === 0) {
+          return { action: "get", path: PRD_INDEX_PATH, found: false, markdown: "", count: 0, source };
+        }
+        const sources: string[] = [];
+        for (const row of picked) {
+          if (row.link !== "" && !sources.includes(row.link)) sources.push(row.link);
+        }
+        const only = { sources, rows: picked };
+        return {
+          action: "get",
+          path: picked[0]?.source ?? PRD_INDEX_PATH,
+          found: true,
+          markdown: renderPrdDigest(only),
+          count: picked.length,
+          source: picked[0]?.source,
+        };
+      }
       if (id === "") {
         if (input.full === true) {
           const markdown = renderPrdDigest(digest);
@@ -126,17 +169,31 @@ export default defineTool({
     }
 
     const markdown = input.markdown?.trim() ?? "";
-    if (markdown === "") {
-      return { action: "put", path: PRD_TABLE_PATH, found: false, markdown: "" };
+    const existing = await loadPrdDigest(ctx.host.files);
+    if (markdown === "" || markdown.startsWith("$file:")) {
+      const reason = markdown.startsWith("$file:")
+        ? "Không ghi. Đưa nguyên văn markdown, không đưa đường dẫn $file:. Mục lục giữ nguyên."
+        : "Không ghi. Thiếu markdown. Mục lục giữ nguyên.";
+      return { action: "put", path: PRD_INDEX_PATH, found: false, markdown: reason, count: existing.rows.length };
     }
-    const digest = parsePrdDigest(markdown);
-    await persistPrdDigest(ctx.host.files, digest);
+    const incoming = parsePrdDigest(markdown);
+    if (incoming.rows.length === 0) {
+      return {
+        action: "put",
+        path: PRD_INDEX_PATH,
+        found: false,
+        markdown: "Không ghi. Markdown không có thẻ. Mục lục giữ nguyên.",
+        count: existing.rows.length,
+      };
+    }
+    const next = input.replace === true ? incoming : mergePrdDigest(existing, incoming);
+    await persistPrdDigest(ctx.host.files, next);
     return {
       action: "put",
       path: PRD_INDEX_PATH,
-      found: digest.rows.length > 0,
-      markdown: renderPrdIndex(digest),
-      count: digest.rows.length,
+      found: true,
+      markdown: summarizeMergedPut(next, incoming),
+      count: next.rows.length,
     };
   },
 });

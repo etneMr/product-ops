@@ -29,7 +29,12 @@ export type BotSnapshot = { id: string; label: string; state: "running" | "free"
 type TraceEvent = {
   type?: string;
   turnId?: string;
-  data?: { callId?: string; name?: string; text?: string };
+  data?: {
+    callId?: string;
+    name?: string;
+    text?: string;
+    calls?: { toolName?: string; args?: { action?: string; route?: string; verdict?: string } }[];
+  };
 };
 
 let cached: { at: number; rows: BotSnapshot[] } | undefined;
@@ -73,6 +78,8 @@ export type SessionTrail = {
   preview: string;
   names: string[];
   running: boolean;
+  /** Latest turn asked the user and is not still running. */
+  confirm: boolean;
 };
 
 const TRAIL_LIMIT = 12;
@@ -99,16 +106,24 @@ export async function readSessionTrails(): Promise<SessionTrail[]> {
   const rows = await Promise.all(
     ranked.slice(0, TRAIL_LIMIT).map(async (row) => {
       const turn = await readTurn(row.file);
-      return { id: row.id, at: row.at, preview: turn.preview, names: turn.names, running: turn.running };
+      return {
+        id: row.id,
+        at: row.at,
+        preview: turn.preview,
+        names: turn.names,
+        running: turn.running,
+        confirm: !turn.running && turn.confirm,
+      };
     }),
   );
   trailCache = { at: Date.now(), rows };
   return rows;
 }
 
-async function readTurn(file: string): Promise<{ preview: string; names: string[]; running: boolean }> {
+async function readTurn(file: string): Promise<{ preview: string; names: string[]; running: boolean; confirm: boolean }> {
   let preview = "";
   let open = 0;
+  let confirm = false;
   const names: string[] = [];
   const lines = readline.createInterface({
     input: createReadStream(file, { encoding: "utf8" }),
@@ -116,7 +131,7 @@ async function readTurn(file: string): Promise<{ preview: string; names: string[
   });
   try {
     for await (const line of lines) {
-      if (!line.includes("message.received") && !line.includes("subagent.called") && !line.includes("turn.started") && !line.includes("turn.completed") && !line.includes("turn.failed") && !line.includes("session.waiting") && !line.includes("session.completed") && !line.includes("session.failed")) continue;
+      if (!line.includes("message.received") && !line.includes("subagent.called") && !line.includes("turn.started") && !line.includes("turn.completed") && !line.includes("turn.failed") && !line.includes("session.waiting") && !line.includes("session.completed") && !line.includes("session.failed") && !line.includes('"toolName":"room"')) continue;
       let event: TraceEvent;
       try {
         event = JSON.parse(line) as TraceEvent;
@@ -125,8 +140,15 @@ async function readTurn(file: string): Promise<{ preview: string; names: string[
       }
       if (event.type === "message.received") {
         names.length = 0;
+        confirm = false;
         const text = event.data?.text;
         if (typeof text === "string" && text.trim() !== "") preview = clipPreview(presentUserText(text));
+      } else if (event.type === "actions.requested") {
+        for (const call of event.data?.calls ?? []) {
+          if (call.toolName !== "room" || call.args?.action !== "mark") continue;
+          const ask = call.args.route === "need-input" || call.args.verdict === "ask";
+          if (ask || call.args.route !== undefined || call.args.verdict === "pass") confirm = ask;
+        }
       } else if (event.type === "subagent.called" && event.data?.name) {
         names.push(event.data.name);
       } else if (event.type === "turn.started") {
@@ -140,12 +162,12 @@ async function readTurn(file: string): Promise<{ preview: string; names: string[
   } finally {
     lines.close();
   }
-  return { preview, names, running: open > 0 };
+  return { preview, names, running: open > 0, confirm };
 }
 
 function clipPreview(text: string): string {
   const line = text.replace(/\s+/g, " ").trim();
-  return line.length <= 88 ? line : `${line.slice(0, 87)}…`;
+  return line.length <= 240 ? line : `${line.slice(0, 239)}…`;
 }
 
 export type AgentResult = {

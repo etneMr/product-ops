@@ -5,8 +5,9 @@
   "description": "agent project: product-ops",
   "scripts": {
     "check": "tsc --noEmit",
-    "dev": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs && LARK_RELAY_LISTEN=1 agent-sdk dev --no-playground",
-    "dev:quiet": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs && agent-sdk dev --no-playground",
+    "dev": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs && node scripts/dev-web.mjs",
+    "dev:quiet": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs && node scripts/dev-web.mjs --quiet",
+    "dev:agent": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs && LARK_RELAY_LISTEN=1 agent-sdk dev --port 3000 --no-playground",
     "postinstall": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs"
   },
   "dependencies": {

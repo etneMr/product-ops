@@ -1,6 +1,6 @@
 import { foldMention } from "./mention";
 
-export type PrdLang = "zh" | "en";
+export type PrdLang = "src" | "zh" | "en";
 
 export type PrdPassage = {
   lang: PrdLang;
@@ -47,12 +47,87 @@ export function parsePrdDigest(markdown: string): PrdDigest {
   for (const row of digest.rows) {
     if (row.section.trim() === "") row.section = FALLBACK_SECTION;
     if (row.passages.length === 0 && row.excerpt.trim() !== "") {
-      row.passages = splitLanguages(row.excerpt).map((passage) => ({ ...passage, path: "" }));
+      row.passages = [{ lang: "src", text: row.excerpt.trim(), path: "" }];
     }
-    row.passages = settlePassages(row.passages);
+    collapseSource(row);
     row.excerpt = "";
   }
   return digest;
+}
+
+/** Một tài liệu: link nếu có, không thì tên. */
+export function prdDocumentKey(row: Pick<PrdRow, "link" | "source">): string {
+  const link = row.link.trim();
+  if (link !== "") return `link\n${link}`;
+  return `title\n${row.source.trim()}`;
+}
+
+/**
+ * Gộp các tài liệu có trong `incoming` vào `existing`.
+ * Tài liệu không có trong `incoming` được giữ. Id `R` + số còn trống được giữ.
+ * Id trùng một thẻ đang giữ, hoặc không phải dạng đó, được đánh số tiếp.
+ */
+export function mergePrdDigest(existing: PrdDigest, incoming: PrdDigest): PrdDigest {
+  const incomingKeys = new Set(incoming.rows.map(prdDocumentKey));
+  const kept = existing.rows.filter((row) => !incomingKeys.has(prdDocumentKey(row)));
+  const used = new Set(kept.map((row) => foldMention(row.id)));
+  let next = maxRequirementNumber([...kept, ...incoming.rows]) + 1;
+  const added: PrdRow[] = [];
+  for (const row of incoming.rows) {
+    const token = foldMention(row.id);
+    if (/^r\d+$/.test(token) && !used.has(token)) {
+      used.add(token);
+      added.push(row);
+      continue;
+    }
+    while (used.has(`r${next}`)) next += 1;
+    const id = `R${next}`;
+    next += 1;
+    used.add(foldMention(id));
+    added.push({ ...row, id });
+  }
+  const rows = [...kept, ...added];
+  const sources: string[] = [];
+  for (const row of rows) {
+    if (row.link !== "" && !sources.includes(row.link)) sources.push(row.link);
+  }
+  return { sources, rows };
+}
+
+export function summarizeMergedPut(merged: PrdDigest, incoming: PrdDigest): string {
+  const keys = new Set(incoming.rows.map(prdDocumentKey));
+  const rows = merged.rows.filter((row) => keys.has(prdDocumentKey(row)));
+  const names = [...new Set(rows.map((row) => row.source.trim() || row.link))];
+  const label = names.length <= 3 ? names.join(", ") : `${names.slice(0, 3).join(", ")}, và ${names.length - 3} tài liệu khác`;
+  return `Đã ghi ${rows.length} thẻ của ${names.length} tài liệu (${label}). Mục lục còn ${merged.rows.length} thẻ.`;
+}
+
+/** Các thẻ của một tài liệu. `query` là URL hoặc tên. Nhiều tên khớp thì trả các lựa chọn. */
+export function selectPrdDocument(rows: readonly PrdRow[], query: string): PrdRow[] | { choices: string[] } {
+  const q = query.trim();
+  if (q === "") return [];
+  const byLink = rows.filter((row) => sameDocumentLink(row.link, q));
+  if (byLink.length > 0) return byLink;
+  const matched = matchPrdDocument(rows, q);
+  if (matched === undefined) return [];
+  if ("choices" in matched) return matched;
+  return rows.filter((row) => row.source === matched.source);
+}
+
+function maxRequirementNumber(rows: readonly PrdRow[]): number {
+  let max = 0;
+  for (const row of rows) {
+    const match = /^R(\d+)$/i.exec(row.id.trim());
+    if (match?.[1] !== undefined) max = Math.max(max, Number(match[1]));
+  }
+  return max;
+}
+
+function sameDocumentLink(left: string, right: string): boolean {
+  if (left !== "" && left === right) return true;
+  const a = wikiToken(left);
+  const b = wikiToken(right);
+  return a !== undefined && a === b;
 }
 
 export function prdDocuments(rows: readonly PrdRow[]): PrdDocument[] {
@@ -86,7 +161,7 @@ export function assignPassagePaths(digest: PrdDigest): void {
     if (!sections.has(row.section)) sections.set(row.section, sections.size + 1);
     const order = sections.get(row.section) ?? 1;
     for (const passage of row.passages) {
-      passage.path = passage.text.trim() === "" ? "" : passagePath(doc, passage.lang, order);
+      passage.path = passage.text.trim() === "" ? "" : passagePath(doc, order);
     }
   }
 }
@@ -99,8 +174,8 @@ export function prdDocKey(link: string, source: string): string {
   return `d${(hash >>> 0).toString(36)}`;
 }
 
-export function passagePath(doc: string, lang: PrdLang, order: number): string {
-  return `prd/docs/${doc}/${lang}/${String(order).padStart(2, "0")}.md`;
+export function passagePath(doc: string, order: number): string {
+  return `prd/docs/${doc}/src/${String(order).padStart(2, "0")}.md`;
 }
 
 export function findPrdRow(rows: readonly PrdRow[], id: string): PrdRow | undefined {
@@ -169,7 +244,7 @@ export function renderPrdChanges(edits: readonly PrdEdit[], digest: PrdDigest): 
   if (edits.length === 0) {
     const pending = digest.rows.length > 0 && digest.rows.every((row) => row.section === FALLBACK_SECTION);
     const note = pending
-      ? "Chưa có thay đổi nội dung. Tiếng Trung và tiếng Anh đã tách file. Tên mục sẽ hiện khi PRD được cập nhật lại từ trang có heading."
+      ? "Chưa có thay đổi nội dung. Tên mục sẽ hiện khi PRD được cập nhật lại từ trang có heading."
       : "Chưa có thay đổi nội dung so với bản đã lưu.";
     return `# Thay đổi PRD\n\n${note}\n`;
   }
@@ -222,8 +297,7 @@ export function diffPrdDigest(prev: PrdDigest, next: PrdDigest): PrdEdit[] {
     if (old.status !== row.status) lines.push(`Trạng thái: «${old.status || "trống"}» → «${row.status || "trống"}»`);
     if (old.note !== row.note) lines.push(`Ghi chú: «${clip(old.note, 120)}» → «${clip(row.note, 120)}»`);
     if (old.section !== row.section) lines.push(`Mục: «${old.section}» → «${row.section}»`);
-    if (textOf(old, "zh") !== textOf(row, "zh")) lines.push("Bản zh đổi nguyên văn.");
-    if (textOf(old, "en") !== textOf(row, "en")) lines.push("Bản en đổi nguyên văn.");
+    if (sourceText(old) !== sourceText(row)) lines.push("Nguyên văn đổi.");
     if (lines.length > 0) edits.push({ source: row.source, kind: "edit", id: row.id, section: row.section, lines });
   }
   for (const row of prev.rows) {
@@ -239,14 +313,11 @@ export function diffPrdDigest(prev: PrdDigest, next: PrdDigest): PrdEdit[] {
   return edits;
 }
 
-export function renderPrdSection(rows: readonly PrdRow[], lang: PrdLang): string {
+export function renderPrdSection(rows: readonly PrdRow[]): string {
   const first = rows[0];
   if (first === undefined) return "";
-  const blocks = rows.map((row) => {
-    const text = textOf(row, lang);
-    return `## ${row.id}\n\n${text}`;
-  });
-  return [`# ${first.section}`, "", `- Tài liệu: ${first.source}`, `- Ngôn ngữ: ${lang}`, `- Link: ${first.link}`, "", blocks.join("\n\n"), ""].join("\n");
+  const blocks = rows.map((row) => `## ${row.id}\n\n${sourceText(row)}`);
+  return [`# ${first.section}`, "", `- Tài liệu: ${first.source}`, `- Link: ${first.link}`, "", blocks.join("\n\n"), ""].join("\n");
 }
 
 export function passageBody(markdown: string, id: string): string {
@@ -270,13 +341,8 @@ export function prdItemPath(id: string): string | undefined {
   return `prd/items/${id}.md`;
 }
 
-export function renderPrdAnswer(row: PrdRow, picked?: { lang: PrdLang | ""; excerpt: string }): string {
-  const quotes = row.passages
-    .filter((passage) => passage.text !== "")
-    .map((passage) => {
-      const body = picked !== undefined && picked.lang === passage.lang && picked.excerpt !== "" ? picked.excerpt : passage.text;
-      return `### ${passage.lang}\n\n${clip(body, 2200)}`;
-    });
+export function renderPrdAnswer(row: PrdRow, picked?: { excerpt: string }): string {
+  const body = picked !== undefined && picked.excerpt.trim() !== "" ? picked.excerpt : sourceText(row);
   return [
     `# ${row.source}`,
     "",
@@ -296,7 +362,7 @@ export function renderPrdAnswer(row: PrdRow, picked?: { lang: PrdLang | ""; exce
     "",
     "## Dẫn chứng",
     "",
-    quotes.length === 0 ? "Chưa lưu nguyên văn." : quotes.join("\n\n"),
+    body.trim() === "" ? "Chưa lưu nguyên văn." : clip(body, 2200),
     "",
   ].join("\n");
 }
@@ -305,7 +371,7 @@ export function renderPrdItem(row: PrdRow): string {
   const path = prdItemPath(row.id) ?? "";
   const links = row.passages
     .filter((passage) => passage.path !== "")
-    .map((passage) => `- ${passage.lang}: ${passage.path}`);
+    .map((passage) => `- Nguyên văn: ${passage.path}`);
   return [
     `# ${row.id}`,
     "",
@@ -343,7 +409,7 @@ export function renderPrdIndex(digest: PrdDigest): string {
         lines.push(`- **${row.id}** — ${clip(row.requirement, 160)}`);
         if (row.keywords.trim() !== "") lines.push(`  - Từ khóa: ${clip(row.keywords, 200)}`);
         for (const passage of row.passages) {
-          if (passage.path !== "") lines.push(`  - ${passage.lang}: ${passage.path}`);
+          if (passage.path !== "") lines.push(`  - Nguyên văn: ${passage.path}`);
         }
         const item = prdItemPath(row.id);
         if (item !== undefined) lines.push(`  - Thẻ: ${item}`);
@@ -356,8 +422,7 @@ export function renderPrdIndex(digest: PrdDigest): string {
 
 export type PageSection = {
   heading: string;
-  zh: string;
-  en: string;
+  text: string;
 };
 
 export function splitPage(text: string): PageSection[] {
@@ -374,15 +439,8 @@ export function splitPage(text: string): PageSection[] {
   }
   chunks.push(current);
   return chunks
-    .map((chunk) => {
-      const passages = settlePassages(splitLanguages(chunk.lines.join("\n")).map((passage) => ({ ...passage, path: "" })));
-      return {
-        heading: chunk.heading,
-        zh: passages.find((passage) => passage.lang === "zh")?.text ?? "",
-        en: passages.find((passage) => passage.lang === "en")?.text ?? "",
-      };
-    })
-    .filter((section) => section.zh !== "" || section.en !== "");
+    .map((chunk) => ({ heading: chunk.heading, text: chunk.lines.join("\n").trim() }))
+    .filter((section) => section.text !== "");
 }
 
 const QUESTION_WORDS = new Set(["đieu", "dieu", "kien", "chay", "xuat", "hien", "nao", "gi", "luc", "dau", "sao", "condition", "show"]);
@@ -419,7 +477,6 @@ const SYNONYMS: Record<string, readonly string[]> = {
 export type PrdMatch = {
   row: PrdRow;
   excerpt: string;
-  lang: PrdLang | "";
   saved: boolean;
 };
 
@@ -430,13 +487,10 @@ export function searchPrdRows(
 ): { total: number; matches: PrdMatch[] } {
   const tokens = contentTokens(query);
   if (tokens.length === 0 || rows.length === 0) return { total: 0, matches: [] };
-  const docs = rows.map((row) => {
-    const passages = row.passages.map((passage) => passage.text).join("\n");
-    return {
-      row,
-      haystack: foldSearch([row.keywords, row.requirement, row.section, passages].join("\n")),
-    };
-  });
+  const docs = rows.map((row) => ({
+    row,
+    haystack: foldSearch([row.keywords, row.requirement, row.section, sourceText(row)].join("\n")),
+  }));
   const idf = new Map(tokens.map((token) => [token, Math.log((docs.length + 1) / (documentFrequency(docs, token) + 1)) + 1]));
   const ranked = docs
     .map((doc) => ({
@@ -447,15 +501,11 @@ export function searchPrdRows(
     .sort((a, b) => b.score - a.score || idNumber(a.row.id) - idNumber(b.row.id));
   return {
     total: ranked.length,
-    matches: ranked.slice(0, limit).map((doc) => {
-      const picked = bestPassage(doc.row, query);
-      return {
-        row: doc.row,
-        excerpt: picked.excerpt,
-        lang: picked.lang,
-        saved: doc.row.passages.some((passage) => passage.text !== ""),
-      };
-    }),
+    matches: ranked.slice(0, limit).map((doc) => ({
+      row: doc.row,
+      excerpt: bestPassage(doc.row, query),
+      saved: sourceText(doc.row) !== "",
+    })),
   };
 }
 
@@ -518,13 +568,10 @@ function renderOutline(digest: PrdDigest, withBody: boolean): string {
           `- Từ khóa: ${row.keywords}`,
           `- Ghi chú: ${row.note}`,
         );
-        for (const passage of row.passages) {
-          if (passage.text.trim() === "" && passage.path === "") continue;
-          if (withBody) {
-            blocks.push("", `#### ${passage.lang}`, "", fenceBody(passage.text));
-          } else if (passage.path !== "") {
-            blocks.push(`- ${passage.lang}: ${passage.path}`);
-          }
+        const passage = row.passages.find((item) => item.text.trim() !== "" || item.path !== "");
+        if (passage !== undefined) {
+          if (withBody && passage.text.trim() !== "") blocks.push("", "#### nguồn", "", fenceBody(passage.text));
+          else if (passage.path !== "") blocks.push(`- Nguyên văn: ${passage.path}`);
         }
         blocks.push("");
       }
@@ -635,10 +682,10 @@ function parseOutline(markdown: string): PrdDigest {
       row.section = section;
       continue;
     }
-    const h4 = /^####\s+(zh|en)\s*$/.exec(trimmed);
-    if (structural && (h4?.[1] === "zh" || h4?.[1] === "en")) {
+    const h4 = /^####\s+(zh|en|nguồn|src)\s*$/.exec(trimmed);
+    if (structural && h4?.[1] !== undefined) {
       flushLang();
-      lang = h4[1];
+      lang = passageLang(h4[1]);
       continue;
     }
     if (lang !== undefined) {
@@ -651,11 +698,18 @@ function parseOutline(markdown: string): PrdDigest {
     else if (field?.[1] === "Yêu cầu") row.requirement = field[2] ?? "";
     else if (field?.[1] === "Từ khóa") row.keywords = field[2] ?? "";
     else if (field?.[1] === "Ghi chú") row.note = field[2] ?? "";
-    const link = /^(?:[-*]\s*)?(zh|en)\s*:\s*(\S+)\s*$/.exec(trimmed);
-    if ((link?.[1] === "zh" || link?.[1] === "en") && link[2] !== undefined) {
-      const found = row.passages.find((passage) => passage.lang === link[1]);
-      if (found === undefined) row.passages.push({ lang: link[1], text: "", path: link[2] });
-      else found.path = link[2];
+    const link = /^(?:[-*]\s*)?(zh|en|nguồn|src)\s*:\s*(\S+)\s*$/.exec(trimmed);
+    const named = /^(?:[-*]\s*)?Nguyên văn\s*:\s*(\S+)\s*$/.exec(trimmed);
+    const linked =
+      link?.[1] !== undefined && link[2] !== undefined
+        ? { lang: passageLang(link[1]), path: link[2] }
+        : named?.[1] !== undefined
+          ? { lang: "src" as const, path: named[1] }
+          : undefined;
+    if (linked !== undefined) {
+      const found = row.passages.find((passage) => passage.lang === linked.lang);
+      if (found === undefined) row.passages.push({ lang: linked.lang, text: "", path: linked.path });
+      else found.path = linked.path;
     }
   }
   flushRow();
@@ -684,83 +738,30 @@ function isFlatTable(markdown: string): boolean {
   });
 }
 
-function splitLanguages(text: string): { lang: PrdLang; text: string }[] {
-  const zh: string[] = [];
-  const en: string[] = [];
-  let last: PrdLang | "" = "";
-  for (const line of text.split(/\r?\n/)) {
-    const kind = lineLang(line);
-    if (line.trim() === "") {
-      if (last === "zh") zh.push("");
-      if (last === "en") en.push("");
-      continue;
-    }
-    if (kind === "zh" || (kind === "" && last === "zh")) {
-      zh.push(line.trim());
-      last = "zh";
-      continue;
-    }
-    if (kind === "en" || last === "en" || last === "") {
-      en.push(line.trim());
-      last = kind === "en" ? "en" : last || "en";
-    }
+function passageLang(value: string): PrdLang {
+  if (value === "zh" || value === "en") return value;
+  return "src";
+}
+
+function collapseSource(row: PrdRow): void {
+  const rank = (lang: PrdLang) => (lang === "src" ? 0 : lang === "zh" ? 1 : 2);
+  const ranked = [...row.passages].sort((a, b) => rank(a.lang) - rank(b.lang));
+  const chosen = ranked.find((passage) => passage.text.trim() !== "" || passage.path !== "");
+  if (chosen === undefined) {
+    row.passages = [];
+    return;
   }
-  const out: { lang: PrdLang; text: string }[] = [];
-  const zhText = cleanLines(zh);
-  const enText = cleanLines(en);
-  if (zhText !== "") out.push({ lang: "zh", text: zhText });
-  if (enText !== "") out.push({ lang: "en", text: enText });
-  return out;
+  const same = ranked.filter((passage) => passage.lang === chosen.lang);
+  const text = same
+    .map((passage) => passage.text.trim())
+    .filter((part) => part !== "")
+    .join("\n\n");
+  const path = same.find((passage) => passage.path !== "")?.path ?? "";
+  row.passages = [{ lang: "src", text, path }];
 }
 
-function settlePassages(passages: readonly PrdPassage[]): PrdPassage[] {
-  const buckets: Record<PrdLang, string[]> = { zh: [], en: [] };
-  const paths: Record<PrdLang, string> = { zh: "", en: "" };
-  for (const passage of passages) {
-    if (passage.path !== "") paths[passage.lang] = passage.path;
-    const lines = passage.text.split(/\n/);
-    const kinds = new Set(lines.map((line) => lineLang(line)).filter((kind) => kind !== ""));
-    if (kinds.size <= 1) {
-      if (passage.text.trim() !== "") buckets[passage.lang].push(passage.text.trim());
-      continue;
-    }
-    let last: PrdLang = passage.lang;
-    const mixed: Record<PrdLang, string[]> = { zh: [], en: [] };
-    for (const line of lines) {
-      const kind = lineLang(line);
-      if (kind === "") {
-        mixed[last].push(line);
-        continue;
-      }
-      last = kind;
-      mixed[kind].push(line);
-    }
-    if (cleanLines(mixed.zh) !== "") buckets.zh.push(cleanLines(mixed.zh));
-    if (cleanLines(mixed.en) !== "") buckets.en.push(cleanLines(mixed.en));
-  }
-  const settled: PrdPassage[] = [];
-  for (const lang of ["zh", "en"] as const) {
-    const text = buckets[lang].filter((part) => part.trim() !== "").join("\n\n").trim();
-    if (text === "" && paths[lang] === "") continue;
-    settled.push({ lang, text, path: paths[lang] });
-  }
-  return settled;
-}
-
-function lineLang(line: string): PrdLang | "" {
-  const trimmed = line.trim();
-  if (trimmed === "") return "";
-  if (/\p{Script=Han}/u.test(trimmed)) return "zh";
-  const words = trimmed.replace(/https?:\/\/\S+/g, "").replace(/[^\p{L}]+/gu, "");
-  return words === "" ? "" : "en";
-}
-
-function cleanLines(lines: string[]): string {
-  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-}
-
-function textOf(row: PrdRow, lang: PrdLang): string {
-  return row.passages.find((passage) => passage.lang === lang)?.text ?? "";
+function sourceText(row: PrdRow): string {
+  return row.passages[0]?.text ?? "";
 }
 
 function fenceBody(text: string): string {
@@ -798,16 +799,8 @@ function parseExcerpts(markdown: string): Map<string, string> {
   return trimmed;
 }
 
-function bestPassage(row: PrdRow, query: string): { lang: PrdLang | ""; excerpt: string } {
-  const tokens = contentTokens(query);
-  let best: { lang: PrdLang | ""; excerpt: string; score: number } = { lang: "", excerpt: "", score: 0 };
-  for (const passage of row.passages) {
-    const excerpt = sourceExcerpt(passage.text, query);
-    if (excerpt === "") continue;
-    const score = excerpt.split(/\n/).reduce((sum, line) => sum + lineScore(line, tokens), 0);
-    if (score > best.score) best = { lang: passage.lang, excerpt, score };
-  }
-  return { lang: best.lang, excerpt: best.excerpt };
+function bestPassage(row: PrdRow, query: string): string {
+  return sourceExcerpt(sourceText(row), query);
 }
 
 function contentTokens(query: string): string[] {

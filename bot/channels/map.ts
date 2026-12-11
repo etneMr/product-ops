@@ -2,7 +2,7 @@ import { defineChannel, GET, POST } from "@grok/agent-sdk/channels";
 import * as z from "zod/v4";
 import { readAtlasProjects } from "../lib/atlas";
 import { listBots, readAgentResult, readBotRoster, readContinuationToken, readSessionTrails, readTalk } from "../lib/bot-roster";
-import { redirectPath, renderPrdBoard, renderRoomBoard, renderTokenBoard } from "../lib/dashboard";
+import { redirectPath } from "../lib/dashboard";
 import { loadRoomCards } from "../lib/room-card";
 import { labelKey } from "../lib/room-mark";
 import { loadUsageIndex } from "../lib/usage-index";
@@ -35,18 +35,14 @@ export default defineChannel({
         id: z.string().max(80).optional(),
         rebuild: z.string().optional(),
       }),
-      async handler(request, { params, query, host }) {
-        const base = new URL(request.url).pathname.replace(/\/v1\/channels\/map\/board\/[^/]+\/?$/, "");
+      async handler(_request, { params, query, host }) {
         const view = params.view;
         if (view === "atlas" || view === "relay") return redirectPath("/");
         if (view === "home" || view === "room" || view === "phong" || view === "hoi-thoai") {
-          const html = renderRoomBoard({
-            base,
-            cards: await loadRoomCards(host.kv, listBots()),
-            sessions: await readSessionTrails(),
-            selected: query.id,
-          });
-          return htmlResponse(html);
+          return Response.json(
+            { cards: await loadRoomCards(host.kv, listBots()) },
+            { headers: { "cache-control": "no-store" } },
+          );
         }
         if (view === "prd") {
           await ensurePrdOutline(host.files);
@@ -55,27 +51,25 @@ export default defineChannel({
           const known = requested === "" ? undefined : files.find((file) => file.path === requested);
           const selectedFile = known ?? files[0];
           const markdown = selectedFile === undefined ? "" : ((await host.files.read(selectedFile.path, FILE_SCOPE)) ?? "");
-          const html = renderPrdBoard({
-            base,
-            files,
-            selected: selectedFile,
-            markdown,
-            unknown: requested !== "" && known === undefined,
-          });
-          return htmlResponse(html);
+          return Response.json(
+            {
+              files,
+              selected: selectedFile ?? null,
+              markdown,
+              unknown: requested !== "" && known === undefined,
+            },
+            { headers: { "cache-control": "no-store" } },
+          );
         }
         if (view === "token") {
-          const html = renderTokenBoard({
-            base,
-            usage: await loadUsageIndex(
-              {
-                get: (key) => host.kv.get(key),
-                put: (key, value) => host.kv.put(key, value),
-              },
-              query.rebuild === "1",
-            ),
-          });
-          return htmlResponse(html);
+          const rows = await loadUsageIndex(
+            {
+              get: (key) => host.kv.get(key),
+              put: (key, value) => host.kv.put(key, value),
+            },
+            query.rebuild === "1",
+          );
+          return Response.json({ rows }, { headers: { "cache-control": "no-store" } });
         }
         return new Response("Not found", { status: 404 });
       },
@@ -420,12 +414,6 @@ async function removePrdDocument(files: PrdFiles, id: string): Promise<{ error?:
   if (next === undefined) return { error: "Không thấy tài liệu này trong bảng PRD.", status: 404 };
   await persistPrdDigest(files, next);
   return { status: 200 };
-}
-
-function htmlResponse(html: string): Response {
-  return new Response(html, {
-    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
-  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -61,7 +61,7 @@ export function renderPrdPart(input: {
     <header class="page-head">
       <div>
         <h2>File PRD đã lưu</h2>
-        <p class="lede">${formatNum(input.files.length)} file markdown do prd-digest ghi: mục lục, thay đổi, từng yêu cầu theo ngôn ngữ và trang đã đọc.</p>
+        <p class="lede">${formatNum(input.files.length)} file markdown do prd-digest ghi: mục lục, thay đổi, từng yêu cầu, nguyên văn và trang đã đọc.</p>
       </div>
     </header>
     ${unknown}

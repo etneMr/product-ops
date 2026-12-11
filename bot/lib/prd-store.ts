@@ -12,7 +12,6 @@ import {
   splitPage,
   wikiToken,
   type PrdDigest,
-  type PrdLang,
   type PrdRow,
 } from "./prd-text";
 
@@ -78,9 +77,8 @@ export async function persistPrdDigest(files: PrdFiles, digest: PrdDigest): Prom
     }
   }
   for (const [path, rows] of grouped) {
-    const lang = path.includes("/zh/") ? "zh" : "en";
     keepDocs.add(path);
-    await files.write(path, renderPrdSection(rows, lang), FILE_SCOPE);
+    await files.write(path, renderPrdSection(rows), FILE_SCOPE);
   }
   for (const entry of await files.list(DOC_PREFIX, FILE_SCOPE)) {
     if (!keepDocs.has(entry.path)) await files.remove(entry.path, FILE_SCOPE);
@@ -123,7 +121,7 @@ const ITEM_PATH = /^prd\/items\/([A-Za-z0-9][A-Za-z0-9._-]{0,80})\.md$/;
 const SOURCE_PATH = /^prd\/sources\/([A-Za-z0-9]{8,80})\.md$/;
 const PAGE_TOKEN = /^prd\/pages\/([A-Za-z0-9]{8,80})\//;
 const PAGE_INDEX = /^prd\/pages\/[A-Za-z0-9]{8,80}\/index\.md$/;
-const SECTION_PATH = /^prd\/docs\/[A-Za-z0-9]{1,80}\/(zh|en)\/\d{2}\.md$/;
+const SECTION_PATH = /^prd\/docs\/[A-Za-z0-9]{1,80}\/(?:src|zh|en)\/\d{2}\.md$/;
 
 export function prdPageIndexPath(url: string): string | undefined {
   const token = wikiToken(url);
@@ -181,8 +179,8 @@ export function renderPrdSource(url: string, title: string, text: string): strin
   return `URL: ${url}\nTitle: ${title}\n\n${text.trim()}\n`;
 }
 
-export function renderPageSection(title: string, url: string, lang: PrdLang, heading: string, text: string): string {
-  return [`# ${heading}`, "", `- Tài liệu: ${title}`, `- Ngôn ngữ: ${lang}`, `- Link: ${url}`, "", text.trim(), ""].join("\n");
+export function renderPageSection(title: string, url: string, heading: string, text: string): string {
+  return [`# ${heading}`, "", `- Tài liệu: ${title}`, `- Link: ${url}`, "", text.trim(), ""].join("\n");
 }
 
 export async function loadPrdSources(files: Pick<PrdFiles, "list" | "read">): Promise<Map<string, string>> {
@@ -286,23 +284,15 @@ async function writePrdPage(files: PrdFiles, url: string, title: string, text: s
   sections.forEach((section, index) => {
     const order = String(index + 1).padStart(2, "0");
     lines.push(`## ${order}. ${section.heading}`);
-    for (const lang of ["zh", "en"] as const) {
-      const body = lang === "zh" ? section.zh : section.en;
-      if (body.trim() === "") continue;
-      const path = `${prefix}${lang}/${order}.md`;
-      keep.add(path);
-      lines.push(`- ${lang}: ${path}`);
-    }
-    lines.push("");
+    if (section.text.trim() === "") return;
+    const path = `${prefix}${order}.md`;
+    keep.add(path);
+    lines.push(`- nguyên văn: ${path}`, "");
   });
-  for (const section of sections) {
-    const order = String(sections.indexOf(section) + 1).padStart(2, "0");
-    if (section.zh.trim() !== "") {
-      await files.write(`${prefix}zh/${order}.md`, renderPageSection(title, url, "zh", section.heading, section.zh), FILE_SCOPE);
-    }
-    if (section.en.trim() !== "") {
-      await files.write(`${prefix}en/${order}.md`, renderPageSection(title, url, "en", section.heading, section.en), FILE_SCOPE);
-    }
+  for (const [index, section] of sections.entries()) {
+    if (section.text.trim() === "") continue;
+    const order = String(index + 1).padStart(2, "0");
+    await files.write(`${prefix}${order}.md`, renderPageSection(title, url, section.heading, section.text), FILE_SCOPE);
   }
   await files.write(indexPath, `${lines.join("\n").trim()}\n`, FILE_SCOPE);
   for (const entry of await files.list(prefix, FILE_SCOPE)) {
@@ -310,10 +300,8 @@ async function writePrdPage(files: PrdFiles, url: string, title: string, text: s
   }
 }
 
-function sectionLabel(path: string, markdown: string): string {
-  const lang = path.includes("/zh/") ? "zh" : "en";
-  const heading = /^#\s+(.+)$/m.exec(markdown)?.[1]?.trim() ?? path;
-  return `${lang} · ${heading}`;
+function sectionLabel(_path: string, markdown: string): string {
+  return /^#\s+(.+)$/m.exec(markdown)?.[1]?.trim() ?? _path;
 }
 
 function pageLabel(path: string, markdown: string): string {
@@ -321,9 +309,8 @@ function pageLabel(path: string, markdown: string): string {
     const parsed = parsePrdSource(markdown);
     return parsed.title !== "" ? `${parsed.title} · mục lục` : "Mục lục trang";
   }
-  const lang = path.includes("/zh/") ? "zh" : "en";
   const heading = /^#\s+(.+)$/m.exec(markdown)?.[1]?.trim() ?? path;
-  return `trang ${lang} · ${heading}`;
+  return heading;
 }
 
 function idRank(id: string): number {

@@ -11,7 +11,7 @@ Gọi `room` với `action` `mark`, `stage` `classify`, và đúng một `route`
 - `prd-digest`: lập hoặc cập nhật mục lục PRD, hoặc câu về lúc chạy và điều kiện khi cửa ngõ chưa trả được.
 - `summarize-report`: tóm tắt hội thoại hoặc report đã có nội dung.
 - `clarify`: yêu cầu lệch với PRD đã lưu mà cửa ngõ đưa kèm.
-- `coding`: yêu cầu sửa code, viết patch, hoặc mở pull request.
+- `coding`: yêu cầu sửa code hoặc viết tính năng trong repo. Câu xin push hoặc mở pull request cũng vào đây.
 
 Chọn đúng một route. Có log thì không chọn `need-input`. Câu sửa code chọn `coding`, không chọn `check-bug`.
 

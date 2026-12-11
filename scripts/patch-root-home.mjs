@@ -6,18 +6,7 @@ const marker = "/* product-ops: GET / serves the map board */";
 const needle = `        const request = await toFetchRequest(req);
         hostedDeliveryRequest = request.headers.get(HOSTED_DELIVERY_HEADER) === "1";`;
 const block = `${marker}
-        if (request.method === "GET" || request.method === "HEAD") {
-            const incoming = new URL(request.url);
-            const pages = { "/": "home", "/phong": "home", "/hoi-thoai": "home", "/prd": "prd", "/token": "token" };
-            const page = pages[incoming.pathname];
-            if (page) {
-                const homeRoute = router.routes.find((entry) => entry.route.method === "GET" && String(entry.route.pattern).endsWith("/v1/channels/map/board/:view"));
-                if (homeRoute) {
-                    incoming.pathname = String(homeRoute.route.pattern).replace(/:view$/, page);
-                    request = new Request(incoming, request);
-                }
-            }
-        }`;
+        /* UI is the Vite app at http://127.0.0.1:5173/ */`;
 const replacement = `        let request = await toFetchRequest(req);
         hostedDeliveryRequest = request.headers.get(HOSTED_DELIVERY_HEADER) === "1";
         ${block}`;
@@ -33,7 +22,7 @@ try {
 }
 
 const source = readFileSync(serverPath, "utf8");
-if (source.includes('const pages = { "/": "home"')) process.exit(0);
+if (source.includes(marker) && !source.includes('const pages = { "/": "home"')) process.exit(0);
 if (source.includes(marker)) {
   const start = source.indexOf(marker);
   const end = source.indexOf("        const requestErrorResponse", start);

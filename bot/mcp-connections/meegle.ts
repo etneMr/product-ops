@@ -4,6 +4,7 @@ export default defineConnection({
   url: "https://project.larksuite.com/mcp_server/v1",
   headers: { "X-Mcp-Token": "${MEEGLE_MCP_TOKEN}" },
   advertiseTools: true,
+  tools: ["get_workitem_brief", "get_workitem_field_meta", "list_todo", "search_by_mql", "search_project_info"],
   disallowedTools: [
     "add_comment",
     "create_fixed_view",

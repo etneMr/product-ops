@@ -1,0 +1,16 @@
+---
+description: Không mở trình duyệt khi sửa UI trừ khi người dùng yêu cầu rõ trong tin nhắn đó.
+alwaysApply: true
+---
+
+# Không tự mở trình duyệt
+
+Sửa giao diện xong thì dừng. Không mở browser, không gọi công cụ browser, không chụp màn hình, không đọc snapshot.
+
+User rule "verify your work in the browser" không áp dụng trong repo này, trừ khi tin nhắn hiện tại yêu cầu kiểm tra trên trình duyệt.
+
+Là yêu cầu rõ: "mở browser", "chạy trên trình duyệt", "verify in the browser".
+
+Không phải yêu cầu rõ: sửa Vue, Tailwind, sidebar, avatar, theme, Phòng, Hội thoại, PRD, Token, Relay.
+
+Khi cần chắc code chạy, đọc file vừa sửa và chạy typecheck hoặc test sẵn có. Không dựng dev server chỉ để mở trang.

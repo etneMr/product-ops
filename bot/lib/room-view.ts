@@ -171,7 +171,7 @@ const AGENT_INPUT: Record<string, string> = {
   "prd-digest": "Nguyên văn trang hoặc thẻ đã đọc, và việc cần làm.",
   "summarize-report": "Hội thoại hoặc report đã có nội dung.",
   clarify: "Yêu cầu và chỗ lệch với PRD đã lưu.",
-  coding: "Yêu cầu sửa code.",
+  coding: "Yêu cầu sửa code. Có @tên hoặc đường dẫn tuyệt đối thì đưa kèm.",
   judge: "Route, bản chuyên môn, và dòng lần.",
   output: "Route, missing, verdict nếu có, nguyên văn, và bản chuyên môn. fyi và need-input đi thẳng tới đây. Route chuyên môn phải qua kiểm tra trước.",
   "lark-relay": "Tin nhóm. Agent này đứng ngoài phòng, không đi qua đầu ra.",
@@ -183,7 +183,7 @@ const ENTRY: Record<string, string> = {
   "prd-digest": "Lập hoặc cập nhật mục lục PRD.",
   "summarize-report": "Tóm tắt hội thoại hoặc report đã có nội dung.",
   clarify: "Yêu cầu lệch với PRD đã lưu.",
-  coding: "Yêu cầu sửa code, viết patch, hoặc mở pull request.",
+  coding: "Yêu cầu sửa code hoặc viết tính năng trong repo đã nhận diện.",
 };
 
 function columnNote(title: string): string {
@@ -337,7 +337,7 @@ const BENCH_FIELDS: Record<string, { label: string; placeholder: string; room?: 
   },
   coding: {
     label: "Yêu cầu sửa",
-    placeholder: "Dán yêu cầu sửa code.",
+    placeholder: "Việc cần sửa:\n\nRepo: @tên hoặc đường dẫn tuyệt đối",
   },
   judge: {
     label: "Route, lần, bản chuyên môn",

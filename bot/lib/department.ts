@@ -65,7 +65,7 @@ export const ROOM_NODES: RoomNode[] = [
   { id: "prd-digest", label: "PRD", kind: "specialist" },
   { id: "summarize-report", label: "Tóm tắt", kind: "specialist" },
   { id: "clarify", label: "Làm rõ", kind: "specialist" },
-  { id: "coding", label: "Sửa code", kind: "specialist", empty: true },
+  { id: "coding", label: "Sửa code", kind: "specialist" },
   { id: JUDGE_ID, label: "Kiểm tra", kind: "judge" },
   { id: OUTPUT_ID, label: "Đầu ra", kind: "output" },
 ];
@@ -105,6 +105,11 @@ export const ROOM_GATES: RoomGate[] = [
     tool: "save-plan",
     agents: ["tuner"],
     note: "Ghi file plan. Không sửa prompt.",
+  },
+  {
+    tool: "reindex-repo",
+    agents: ["coding", "check-bug"],
+    note: "Hỏi trước khi index lại GitNexus",
   },
 ];
 
