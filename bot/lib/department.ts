@@ -49,7 +49,7 @@ export const OUTPUT_ID = "output";
 
 export const ROOM_ROUTES: RoomRouteSpec[] = [
   { id: "fyi", label: "Tin chỉ cần tóm tắt", to: OUTPUT_ID, direct: true },
-  { id: "need-input", label: "Thiếu dữ kiện", to: OUTPUT_ID, direct: true },
+  { id: "need-input", label: "Thiếu dữ kiện", to: "cửa ngõ", direct: true },
   { id: "find-bug", label: "Log trong yêu cầu", to: "find-bug", direct: false },
   { id: "check-bug", label: "Bug với source", to: "check-bug", direct: false },
   { id: "prd-digest", label: "PRD", to: "prd-digest", direct: false },
@@ -121,7 +121,7 @@ export function isRoomRoute(value: string): value is RoomRoute {
 
 export function roomEdges(): RoomEdge[] {
   const edges: RoomEdge[] = [
-    { from: CLASSIFY_ID, to: OUTPUT_ID, when: "fyi hoặc thiếu" },
+    { from: CLASSIFY_ID, to: OUTPUT_ID, when: "fyi" },
     { from: JUDGE_ID, to: OUTPUT_ID, when: "pass hoặc ask" },
   ];
   for (const route of ROOM_ROUTES) {

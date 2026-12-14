@@ -5,10 +5,21 @@
   "description": "agent project: product-ops",
   "scripts": {
     "check": "tsc --noEmit",
+    "test": "tsx --test bot/lib/*.test.ts",
+    "validate": "agent-sdk validate --dir .",
+    "info": "agent-sdk info --dir . --json",
+    "eval:list": "agent-sdk eval --dir . --list",
+    "eval": "node scripts/with-env.mjs agent-sdk eval --dir .",
+    "room": "node scripts/with-env.mjs agent-sdk run --dir . --timeout-ms 180000",
+    "bench": "node scripts/with-env.mjs node scripts/bench.mjs",
+    "trace": "node scripts/trace-summary.mjs",
     "dev": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs && node scripts/dev-web.mjs",
     "dev:quiet": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs && node scripts/dev-web.mjs --quiet",
     "dev:agent": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs && LARK_RELAY_LISTEN=1 agent-sdk dev --port 3000 --no-playground",
-    "postinstall": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs"
+    "postinstall": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs",
+    "cases:classify": "node scripts/classify-cases.mjs",
+    "claude-room": "node scripts/claude-room.mjs",
+    "claude-eval": "node scripts/claude-eval.mjs"
   },
   "dependencies": {
     "@grok/agent-sdk": "^0.7.6",

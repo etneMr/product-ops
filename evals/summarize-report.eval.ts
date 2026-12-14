@@ -11,6 +11,10 @@ export default defineEval({
     t.succeeded();
     t.calledSubagent("summarize-report", { output: (text) => hasParts(text, LABELS) });
     t.eventsSatisfy("chỉ summarize-report", (events) => onlyAgent(events, "summarize-report"));
+    t.notCalledTool("glob");
+    t.notCalledTool("grep");
+    t.notCalledTool("read");
+    t.notCalledTool("lark");
     t.notCalledTool("relay-forward");
   },
 });

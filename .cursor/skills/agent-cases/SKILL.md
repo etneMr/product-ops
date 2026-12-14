@@ -11,7 +11,7 @@ Mỗi agent một bộ eval chạy được. Cả phòng có bộ riêng. Case n
 
 ## Bộ chạy
 
-File `evals/<id>.eval.ts`. Lệnh `agent-sdk eval` chỉ đọc các file này.
+File `evals/<id>.eval.ts`. Lệnh `agent-sdk eval` chỉ đọc các file này. Cách chạy eval, bench, và đọc artifact bằng terminal: `.cursor/skills/terminal-run/SKILL.md`.
 
 - Một case khóa khuôn và tool. Đúng `route`, đủ dòng bắt buộc, đúng tool được gọi hoặc bị cấm. Câu `title` và `ask` viết khác vẫn đạt.
 - Case thử riêng một agent gửi tin bắt đầu bằng `[product-ops bench]`, dòng `agent: <id>`, rồi `---`, rồi input của agent đó. Cửa ngõ chỉ `task` đúng agent đó.

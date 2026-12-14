@@ -13,6 +13,7 @@ import { omitPrdDocument, omitPrdPage, omitPrdRow, wikiToken } from "../lib/prd-
 import { suggestMentions } from "../lib/suggest";
 import { approveBundle, draftBundle, listCases, listPlans, markPlanDone, openPlan } from "../lib/plan-store";
 import { benchMessage } from "../lib/bench";
+import { haltOpenSession } from "../lib/session-halt";
 import { readSessionTrace, saveCase } from "../lib/trace-log";
 
 const CATALOG_KEY = "projects/catalog";
@@ -446,7 +447,9 @@ async function stopTalk(request: Request, session: string): Promise<{ status: nu
   }
   const result = (await response.json().catch(() => ({}))) as { interrupted?: boolean; message?: string };
   if (!response.ok) return { status: response.status, body: { ok: false, error: result.message || "Chưa dừng được." } };
-  return { status: 200, body: { ok: true, interrupted: result.interrupted === true } };
+  let interrupted = result.interrupted === true;
+  if (!interrupted) interrupted = await haltOpenSession(session);
+  return { status: 200, body: { ok: true, interrupted } };
 }
 
 async function sendTalk(request: Request, message: string, session: string | undefined): Promise<{ status: number; body: { ok: boolean; sessionId?: string; error?: string } }> {

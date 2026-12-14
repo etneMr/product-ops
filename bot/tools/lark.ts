@@ -5,7 +5,7 @@ import path from "node:path";
 import { defineTool } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
 import { withLarkProfile } from "../lib/lark-bin";
-import { onlySubagentOpen } from "../lib/open-subagent";
+import { callerIs, isEvalSession } from "../lib/caller";
 import { saveListedPrdSource } from "../lib/prd-store";
 
 const ALLOWED_AGENT = "prd-digest";
@@ -301,11 +301,11 @@ export default defineTool({
   effect: (input) => (input.action === "reply" || input.action === "send" ? "write" : "read"),
   needsApproval: (input) => input.action === "reply" || input.action === "send",
   async execute(input, ctx): Promise<LarkResult> {
-    if (ctx.session.purpose === "eval") {
+    if (isEvalSession(ctx.session)) {
       return { ok: false, action: input.action, text: "", error: "Phiên eval không gọi Lark." };
     }
     if (input.action !== "status" && input.action !== "document") {
-      if (!(await onlySubagentOpen(ctx.stateRoot, ctx.session.id, ALLOWED_AGENT))) return denied(input.action);
+      if (!(await callerIs(ctx, ALLOWED_AGENT))) return denied(input.action);
     }
     const bin = larkBin();
     if (!bin) return setupResult(input.action);

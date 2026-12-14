@@ -12,7 +12,17 @@ agent-sdk info --dir . --json
 agent-sdk run --dir . --message "..."
 agent-sdk eval --dir .
 npm run check
+npm run room -- --message "..."
+npm run bench -- clarify "..."
+npm test
+npm run claude-room -- --url http://127.0.0.1:3000/product-ops "..."
+npm run claude-eval -- --attempts 3
 ```
+
+Đường Claude (`scripts/claude-runtime.json`) cần server đang chạy. Nó dùng quota gói Claude, không dùng Cursor.
+
+Chạy workflow, từng agent, test, và debug bằng terminal:
+`.cursor/skills/terminal-run/SKILL.md`. Chi tiết lệnh: `docs/terminal.md`.
 
 Run the CLI under Node, never Bun.
 
@@ -39,6 +49,7 @@ Run the CLI under Node, never Bun.
 ## Pointers
 
 - UI sáng, nét pixel, avatar robot: `.cursor/skills/ui-pixel/SKILL.md`
+- Chạy, test, debug bằng terminal: `.cursor/skills/terminal-run/SKILL.md`
 - Package loop: `node_modules/@grok/agent-sdk/AGENTS.md`
 - Skills: `node_modules/@grok/agent-sdk/skills/` (`create-agent`, `deploy`, `evals`, `hillclimb`, `debug`)
 - Docs: `npx @grok/agent-sdk docs`

@@ -26,7 +26,7 @@ export const AGENT_INPUT: Record<string, string> = {
   clarify: "Yêu cầu và chỗ lệch với PRD đã lưu.",
   coding: "Yêu cầu sửa code. Có @tên hoặc đường dẫn tuyệt đối thì đưa kèm.",
   judge: "Route, bản chuyên môn, và dòng lần.",
-  output: "Route, missing, verdict nếu có, nguyên văn, và bản chuyên môn. fyi và need-input đi thẳng tới đây. Route chuyên môn phải qua kiểm tra trước.",
+  output: "Route, missing, verdict nếu có, nguyên văn, và bản chuyên môn. fyi đi thẳng tới đây. need-input hỏi ở cửa ngõ. Route chuyên môn phải qua kiểm tra trước.",
   "lark-relay": "Tin nhóm. Agent này đứng ngoài phòng, không đi qua đầu ra.",
 };
 
@@ -62,7 +62,8 @@ export const BENCH_FIELDS: Record<string, { label: string; placeholder: string; 
 export const RULES: Partial<Record<RoomKind, string[]>> = {
   specialist: [
     "Phân loại chọn đúng một route.",
-    "fyi và need-input bỏ cột này, đi thẳng Đầu ra.",
+    "fyi đi thẳng Đầu ra. need-input hỏi ở cửa ngõ, không vào cột này.",
+    "Bản có dòng hỏi thì cửa ngõ hỏi và dừng. Không sang Kiểm tra.",
     "Route còn lại vào đúng một ô. Không sang ô chuyên môn khác. Xong thì Kiểm tra.",
   ],
   judge: [

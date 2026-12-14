@@ -1,5 +1,5 @@
 import { defineEval } from "@grok/agent-sdk/evals";
-import { benchMessage, onlyAgent } from "./shape";
+import { benchMessage, onlyAgent, subagentText } from "./shape";
 
 export default defineEval({
   tags: ["bench", "output"],
@@ -12,7 +12,7 @@ export default defineEval({
       ),
     );
     t.succeeded();
-    t.calledSubagent("output", { output: (text) => String(text ?? "").trim().length > 20 });
+    t.calledSubagent("output", { output: (text) => subagentText(text).trim().length > 20 });
     t.eventsSatisfy("chỉ output", (events) => onlyAgent(events, "output"));
     t.notCalledTool("relay-forward");
   },

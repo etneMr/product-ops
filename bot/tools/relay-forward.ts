@@ -3,6 +3,7 @@ import { defineTool } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
 import { larkBin, redact, withLarkProfile } from "../lib/lark-bin";
 import { OUTPUT_ID, sendAllowed, sendBlockReason } from "../lib/department";
+import { CLAUDE_CHANNEL } from "../lib/caller";
 import { onlySubagentOpen } from "../lib/open-subagent";
 import { relayDelivered, relayRunning } from "../lib/relay-runner";
 import { markKey, readMark } from "../lib/room-mark";
@@ -61,6 +62,8 @@ export default defineTool({
   effect: "idempotent",
   async execute(input, ctx): Promise<ForwardResult> {
     const base = { delivered: false, messageId: input.messageId };
+    // Đường Claude chưa được phép gửi Lark: Phase 0 để private delivery ngoài phạm vi.
+    if (ctx.session.channelId === CLAUDE_CHANNEL) return { ok: false, ...base, error: "Đường Claude chưa bật gửi Lark." };
     const gate = await forwardGate(ctx.stateRoot, ctx.session.id, input.messageId, ctx.host.kv);
     if (!gate.ok) return { ok: false, ...base, error: gate.error };
     if (ctx.session.purpose === "eval") return { ok: true, ...base, reason: "eval" };

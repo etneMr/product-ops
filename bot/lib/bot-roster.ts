@@ -5,6 +5,7 @@ import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { OUTSIDE_NODES, ROOM_NODES } from "./department";
 import { relayStatus } from "./relay-runner";
+import { coveredByHalt, noteTurn, readHaltAt } from "./session-halt";
 import { cursorCharge } from "./usage-index";
 
 /** A session quiet for this long is not still running a bot. */
@@ -27,6 +28,7 @@ export function listBots(): BotRef[] {
 export type BotSnapshot = { id: string; label: string; state: "running" | "free" };
 
 type TraceEvent = {
+  at?: string;
   type?: string;
   turnId?: string;
   data?: {
@@ -123,6 +125,7 @@ export async function readSessionTrails(): Promise<SessionTrail[]> {
 async function readTurn(file: string): Promise<{ preview: string; names: string[]; running: boolean; confirm: boolean }> {
   let preview = "";
   let open = 0;
+  let openSince = "";
   let confirm = false;
   const names: string[] = [];
   const lines = readline.createInterface({
@@ -151,17 +154,17 @@ async function readTurn(file: string): Promise<{ preview: string; names: string[
         }
       } else if (event.type === "subagent.called" && event.data?.name) {
         names.push(event.data.name);
-      } else if (event.type === "turn.started") {
-        open += 1;
-      } else if (event.type === "turn.completed" || event.type === "turn.failed") {
-        open = Math.max(0, open - 1);
-      } else if (event.type === "session.waiting" || event.type === "session.completed" || event.type === "session.failed") {
-        open = 0;
+      } else if (event.type === "turn.started" || event.type === "turn.completed" || event.type === "turn.failed" || event.type === "session.waiting" || event.type === "session.completed" || event.type === "session.failed") {
+        const state = { open, since: openSince };
+        noteTurn(state, event.type, event.at);
+        open = state.open;
+        openSince = state.since;
       }
     }
   } finally {
     lines.close();
   }
+  if (open > 0 && coveredByHalt(openSince, await readHaltAt(file))) open = 0;
   return { preview, names, running: open > 0, confirm };
 }
 
@@ -471,6 +474,7 @@ export async function readTalk(sessionId: string): Promise<TalkTranscript | unde
   const meter = { calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, reasoningTokens: 0, usd: 0 };
   let thought = "";
   let open = 0;
+  let openSince = "";
   let status: TalkStatus = "done";
   let startedAt = "";
   let endedAt = "";
@@ -492,7 +496,10 @@ export async function readTalk(sessionId: string): Promise<TalkTranscript | unde
       if (event.type === "message.received" && event.data?.text) {
         items.push({ kind: "user", text: clipTalk(presentUserText(event.data.text), 4000), name: "" });
       } else if (event.type === "turn.started") {
-        open += 1;
+        const state = { open, since: openSince };
+        noteTurn(state, event.type, event.at);
+        open = state.open;
+        openSince = state.since;
         status = "running";
       } else if (event.type === "reasoning.appended" && typeof event.data?.text === "string") {
         thought = event.data.text;
@@ -538,18 +545,14 @@ export async function readTalk(sessionId: string): Promise<TalkTranscript | unde
       } else if (event.type === "message.completed" && event.data?.finishReason === "stop" && event.data.text) {
         const text = clipTalk(event.data.text, 4000);
         if (!items.some((item) => item.kind === "say" && item.text === text)) items.push({ kind: "say", text, name: "" });
-      } else if (event.type === "turn.completed") {
-        open = Math.max(0, open - 1);
-        if (open === 0) status = "done";
-      } else if (event.type === "turn.failed") {
-        open = Math.max(0, open - 1);
-        if (open === 0) status = event.data?.status === "cancelled" ? "cancelled" : "failed";
-      } else if (event.type === "session.waiting" || event.type === "session.completed") {
-        open = 0;
-        if (status === "running") status = "done";
-      } else if (event.type === "session.failed") {
-        open = 0;
-        status = "failed";
+      } else if (event.type === "turn.completed" || event.type === "turn.failed" || event.type === "session.waiting" || event.type === "session.completed" || event.type === "session.failed") {
+        const state = { open, since: openSince };
+        noteTurn(state, event.type, event.at);
+        open = state.open;
+        openSince = state.since;
+        if (open === 0 && event.type === "turn.failed") status = event.data?.status === "cancelled" ? "cancelled" : "failed";
+        else if (open === 0 && event.type === "session.failed") status = "failed";
+        else if (open === 0 && status === "running") status = "done";
       }
     }
   } catch {
@@ -558,6 +561,10 @@ export async function readTalk(sessionId: string): Promise<TalkTranscript | unde
     lines.close();
   }
   if (open > 0) status = "running";
+  if (open > 0 && coveredByHalt(openSince, await readHaltAt(file))) {
+    open = 0;
+    status = "cancelled";
+  }
   for (const step of steps) {
     if (status !== "running") step.open = false;
   }

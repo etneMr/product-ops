@@ -1,6 +1,6 @@
 import { defineTool } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
-import { onlySubagentOpen } from "../lib/open-subagent";
+import { callerIs, isEvalSession } from "../lib/caller";
 import { checkPlanWrite, TUNER_ID, writePlan } from "../lib/plan-store";
 
 const inputSchema = z.object({
@@ -23,10 +23,10 @@ export default defineTool({
   async execute(input, ctx): Promise<PlanToolResult> {
     const checked = checkPlanWrite(input);
     if (checked !== undefined) return { ok: false, error: checked.error };
-    if (ctx.session.purpose === "eval") {
+    if (isEvalSession(ctx.session)) {
       return { ok: true, file: input.file, status: input.status, wrote: false };
     }
-    if (!(await onlySubagentOpen(ctx.stateRoot, ctx.session.id, TUNER_ID))) {
+    if (!(await callerIs(ctx, TUNER_ID))) {
       return { ok: false, error: "save-plan chỉ dành cho agent tuner." };
     }
     const saved = await writePlan(input);

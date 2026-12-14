@@ -10,7 +10,7 @@ import {
   type RoomRoute,
   type RoomVerdict,
 } from "../lib/department";
-import { onlySubagentOpen } from "../lib/open-subagent";
+import { callerIs, runKey } from "../lib/caller";
 import { markKey, readMark } from "../lib/room-mark";
 
 const inputSchema = z.discriminatedUnion("action", [
@@ -65,10 +65,10 @@ export default defineTool({
       };
     }
     const owner = input.stage === "classify" ? CLASSIFY_ID : JUDGE_ID;
-    if (!(await onlySubagentOpen(ctx.stateRoot, ctx.session.id, owner))) {
+    if (!(await callerIs(ctx, owner))) {
       return { ok: false, error: `room mark chỉ dành cho agent ${owner}.` };
     }
-    const key = markKey(ctx.session.id);
+    const key = markKey(runKey(ctx.session));
     if (input.stage === "classify") {
       if (input.route === undefined) return { ok: false, error: "classify cần route." };
       await ctx.host.kv.put(key, { route: input.route, at: Date.now() });
