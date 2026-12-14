@@ -458,7 +458,7 @@ Owner chấp nhận đường Claude làm đường chạy chính cho Phase 0 v�
 | Case targeted và classify, nhiều lượt | Đạt: 78/78 (26 case × 3), concurrency 4 |
 | Không có contract tự mâu thuẫn đã biết | Đạt: `clarify` có mẫu ba phần cố định, `need-input` không nuốt câu thuật lại PRD |
 | Optional integration không làm chết route khác | Đạt: Meegle không có token vẫn validate; Lark tắt trên đường Claude |
-| Baseline gắn với commit | Chờ commit working tree |
+| Baseline gắn với commit | Đạt: `2c33d3a` trên nhánh `phase-0-baseline` |
 
 Mang sang sau Phase 0, không chặn Phase 1:
 

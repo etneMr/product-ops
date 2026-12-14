@@ -195,7 +195,7 @@ Baseline trước đó: 23/24, `smoke` timeout; artifact `.agent-serve/evals/202
 
 ## 6. Phase 0: Quality baseline — đã đóng 2026-12-14
 
-**Đã đóng** trên đường Claude (cửa ngõ và agent con chạy Haiku trên quota gói Claude): 78/78 case qua 3 lượt. Quyết định và phần mang sang: `docs/reviews/phase-0-terminal-retest-results.md` mục 13.5. Còn một việc: commit baseline. Phần dưới là lịch sử hàng đợi Phase 0.
+**Đã đóng** trên đường Claude (cửa ngõ và agent con chạy Haiku trên quota gói Claude): 78/78 case qua 3 lượt. Quyết định và phần mang sang: `docs/reviews/phase-0-terminal-retest-results.md` mục 13.5. Baseline: commit `2c33d3a` trên nhánh `phase-0-baseline`. Phần dưới là lịch sử hàng đợi Phase 0.
 
 Trước khi đóng, đây là hàng đợi duy nhất đang active. Milestone room/session cũ được nhập vào Phase 0. Không bắt đầu incident/thread implementation trước khi gate Phase 0 đạt.
 
@@ -219,7 +219,7 @@ Gate Phase 0:
 - Optional integration failure không làm chết unrelated route. Đạt khi không nạp `MEEGLE_MCP_TOKEN`.
 - Baseline gắn với một commit tái chạy được. Chưa đạt vì working tree chưa commit.
 
-Private Lark delivery vẫn ngoài phạm vi cho đến khi owner xác nhận tin test và nơi nhận. Phase 1 có thể bắt đầu sau khi commit baseline; dùng `sonnet` cho cửa ngõ và các agent điều tra (`scripts/claude-runtime.json`).
+Private Lark delivery vẫn ngoài phạm vi cho đến khi owner xác nhận tin test và nơi nhận. Phase 1 có thể bắt đầu từ baseline `2c33d3a`; dùng `sonnet` cho cửa ngõ và các agent điều tra (`scripts/claude-runtime.json`).
 
 ## 7. Việc còn mở trước Phase 2
 
