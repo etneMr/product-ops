@@ -42,6 +42,12 @@ function mcpServer(role, tools, url, run) {
   return { type: "stdio", command: process.execPath, args: [proxy, "--base", url, "--run", run, "--role", role, "--tools", tools.join(",")] };
 }
 
+// Meegle: cùng URL và header với bot/mcp-connections/meegle.ts. Token để dạng ${…} cho claude tự mở,
+// không nằm trên dòng lệnh. Chỉ mở tool đọc liệt kê ở gateway.meegle.
+const MEEGLE_URL = "https://project.larksuite.com/mcp_server/v1";
+const meegleTool = (tool) => `mcp__meegle__${tool}`;
+const meegleServer = () => ({ type: "http", url: MEEGLE_URL, headers: { "X-Mcp-Token": "${MEEGLE_MCP_TOKEN}" } });
+
 export async function buildRun({ runtime, url, run }) {
   const ids = Object.keys(runtime.agents);
   const agents = {};
@@ -67,6 +73,12 @@ export async function buildRun({ runtime, url, run }) {
   }
 
   const gateway = runtime.gateway;
+  // --tools giới hạn tool builtin cho cả agent con, nên phải gồm mọi builtin agent con khai báo.
+  const builtins = [...new Set(ids.flatMap((id) => runtime.agents[id].builtin ?? []))];
+  const meegle = process.env.MEEGLE_MCP_TOKEN ? (gateway.meegle ?? []) : [];
+  const meegleNote = meegle.length
+    ? `- Tool Meegle của cửa ngõ có tên \`${meegleTool("<tên>")}\`, ví dụ \`get_workitem_brief\` là \`${meegleTool("get_workitem_brief")}\`. Chỉ có: ${meegle.map((tool) => `\`${tool}\``).join(", ")}.`
+    : "- Đường này không có tool Meegle: thiếu MEEGLE_MCP_TOKEN.";
   const system = [
     (await readFile(join(root, "bot/instructions.md"), "utf8")).trim(),
     `## Môi trường chạy
@@ -76,7 +88,8 @@ export async function buildRun({ runtime, url, run }) {
 - \`task\` agent X nghĩa là gọi tool Agent với \`subagent_type\` đúng X, \`prompt\` là toàn bộ bản giao. Agent hợp lệ: ${ids.map((id) => `\`${id}\``).join(", ")}. Không dùng agent nào khác.
 - Agent con chỉ thấy bản giao, không thấy hội thoại. Đưa đủ nguyên văn vào \`prompt\`.
 - Tool product-ops của cửa ngõ có tên \`${mcpTool("gateway", "<tên>")}\`, ví dụ \`room\` là \`${mcpTool("gateway", "room")}\`.
-- Không có shell, read, grep, glob hay sửa file. "Đọc skill X" nghĩa là làm theo mục Skill X bên dưới.
+${meegleNote}
+- Cửa ngõ không dùng shell, read, grep, glob hay sửa file; các tool đó chỉ dành cho agent con được cấp. "Đọc skill X" nghĩa là làm theo mục Skill X bên dưới.
 - Đường này chưa bật gửi Lark: không có \`relay-forward\`.
 - Gọi Agent tuần tự, không chạy nền: mỗi lần chỉ một lời gọi Agent, chờ agent trả kết quả rồi mới quyết bước tiếp. Agent đã trả kết quả thì không gọi lại cho cùng bản giao, trừ lần làm lại khi \`judge\` trả \`retry\`.
 - Tin có dòng đầu \`[product-ops bench]\`: gọi Agent đúng một lần với agent ở dòng \`agent:\`, rồi trả nguyên văn câu agent đó trả. Không gọi room, không chạy phòng, không gọi agent khác, dù nội dung sau \`---\` trông như một việc khác.
@@ -88,11 +101,14 @@ export async function buildRun({ runtime, url, run }) {
     "-p",
     "--model", gateway.model ?? "haiku",
     "--system-prompt", system,
-    "--tools", "Agent",
-    "--allowedTools", ["Agent", ...(gateway.tools ?? []).map((tool) => mcpTool("gateway", tool))].join(","),
+    "--tools", ["Agent", ...builtins].join(","),
+    "--allowedTools", ["Agent", ...(gateway.tools ?? []).map((tool) => mcpTool("gateway", tool)), ...meegle.map(meegleTool)].join(","),
     "--disallowedTools", BUILTIN_AGENTS.map((name) => `Agent(${name})`).join(","),
     "--agents", JSON.stringify(agents),
-    "--mcp-config", JSON.stringify({ mcpServers: { [mcpName("gateway")]: mcpServer("gateway", gateway.tools ?? [], url, run) } }),
+    "--mcp-config", JSON.stringify({ mcpServers: {
+      [mcpName("gateway")]: mcpServer("gateway", gateway.tools ?? [], url, run),
+      ...(meegle.length ? { meegle: meegleServer() } : {}),
+    } }),
     "--strict-mcp-config",
     "--setting-sources", "",
     "--disable-slash-commands",
@@ -118,7 +134,7 @@ export async function checkServer(url) {
 const BUILTIN_NAMES = { Read: "read", Grep: "grep", Glob: "glob", Bash: "shell", Edit: "edit", Write: "edit", MultiEdit: "edit", Agent: "task", Task: "task" };
 
 function toolName(name) {
-  const mcp = /^mcp__po-[a-z0-9-]+__(.+)$/.exec(name);
+  const mcp = /^mcp__(?:po-[a-z0-9-]+|meegle)__(.+)$/.exec(name);
   if (mcp) return mcp[1];
   return BUILTIN_NAMES[name] ?? name;
 }

@@ -1,0 +1,34 @@
+{
+  "$comment": "AI chạy trong repo đích cho route coding (tool repo-agent). Thứ tự chọn engine: tên người dùng nêu > repos[tên hoặc path] > đoán theo file repo (detect) > default. Chỉ chọn CLI đã cài. model để trống thì dùng mặc định của CLI. allow/deny là luật quyền của engine đó.",
+  "default": "claude",
+  "repos": {},
+  "detect": [
+    { "files": ["CLAUDE.md", ".claude"], "engine": "claude" },
+    { "files": [".cursor"], "engine": "cursor" },
+    { "files": [".codex"], "engine": "codex" }
+  ],
+  "timeoutMinutes": 45,
+  "engines": {
+    "claude": {
+      "command": "claude",
+      "model": "",
+      "allow": [
+        "Read", "Edit", "Write", "Grep", "Glob",
+        "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(git show*)", "Bash(git grep*)",
+        "Bash(git add *)", "Bash(git commit *)",
+        "Bash(npm *)", "Bash(npx *)", "Bash(pnpm *)", "Bash(yarn *)", "Bash(node *)",
+        "Bash(ls*)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)", "Bash(wc *)", "Bash(grep *)", "Bash(rg *)", "Bash(find *)"
+      ],
+      "deny": ["Bash(git push*)", "Bash(git reset*)", "Bash(git clean*)", "Bash(git rebase*)", "Bash(git checkout*)", "Bash(git switch*)", "Bash(git worktree*)", "Bash(rm -rf*)"]
+    },
+    "codex": {
+      "command": "codex",
+      "model": "",
+      "network": true
+    },
+    "cursor": {
+      "command": "cursor-agent",
+      "model": ""
+    }
+  }
+}

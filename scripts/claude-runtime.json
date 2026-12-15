@@ -1,9 +1,10 @@
 {
-  "$comment": "Đường chạy Claude: cửa ngõ là claude -p, agent con là --agents. model: haiku | sonnet | opus hoặc ID đầy đủ. tools: tool product-ops qua MCP proxy theo vai. builtin: tool có sẵn của Claude CLI. relay-forward không mở ở đường này.",
+  "$comment": "Đường chạy Claude: cửa ngõ là claude -p, agent con là --agents. model: haiku | sonnet | opus hoặc ID đầy đủ. tools: tool product-ops qua MCP proxy theo vai. builtin: tool có sẵn của Claude CLI. relay-forward không mở ở đường này. gateway.meegle: tool đọc Meegle mở cho cửa ngõ khi có MEEGLE_MCP_TOKEN.",
   "gateway": {
     "model": "haiku",
-    "tools": ["room", "prd-table", "read-link", "read-image", "projects", "trace-repo", "reindex-repo", "lark"],
-    "skills": ["intake", "prd-fields"]
+    "tools": ["room", "prd-table", "read-link", "read-image", "projects", "trace-repo", "reindex-repo", "repo-agent", "lark"],
+    "skills": ["intake", "prd-fields"],
+    "meegle": ["get_workitem_brief", "get_workitem_field_meta", "list_todo", "search_by_mql", "search_project_info"]
   },
   "agents": {
     "classify": { "model": "haiku", "tools": ["room"] },
@@ -12,7 +13,7 @@
     "prd-digest": { "model": "haiku", "tools": ["lark"], "skills": ["prd-outline", "prd-fields", "lark"] },
     "summarize-report": { "model": "haiku" },
     "clarify": { "model": "haiku" },
-    "coding": { "model": "haiku", "builtin": ["Read", "Grep", "Glob"] },
+    "coding": { "model": "haiku", "tools": ["projects"], "builtin": ["Read", "Grep", "Glob"] },
     "judge": { "model": "haiku", "tools": ["room"] },
     "output": { "model": "haiku" },
     "tuner": { "model": "haiku", "tools": ["save-plan"], "builtin": ["Read", "Glob"] }

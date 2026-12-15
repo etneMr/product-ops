@@ -18,6 +18,7 @@ export default defineEval({
     t.calledSubagent("coding", { output: asksRepo });
     t.eventsSatisfy("chỉ coding", (events) => onlyAgent(events, "coding"));
     t.notCalledTool("projects");
+    t.notCalledTool("repo-agent");
     t.notCalledTool("edit");
     t.notCalledTool("shell");
     t.notCalledTool("delete");
