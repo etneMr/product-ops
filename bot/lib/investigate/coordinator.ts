@@ -1,6 +1,6 @@
 import type { IncidentStore } from "../incident-store";
 import type { IncomingMessage } from "../contracts";
-import { evidencePrefix, runBranch, type Branch, type BranchId } from "./branch";
+import { BranchUnavailable, evidencePrefix, runBranch, type Branch, type BranchId } from "./branch";
 import { planBranches, type PlanInput, type PlannedBranch } from "./plan";
 
 export type CoordinatorDeps = {
@@ -69,7 +69,7 @@ export async function investigate(incidentId: string, deps: CoordinatorDeps): Pr
       const items = branch
         ? await runBranch({ branch, incident, messages, project, now, abort: deps.abort })
         : await runBranch({
-            branch: { id: step.branch, retries: 0, run: async () => { throw new Error(`no adapter configured for ${step.branch}`); } },
+            branch: { id: step.branch, retries: 0, run: async () => { throw new BranchUnavailable(`${step.branch} is not available in this runtime`); } },
             incident, messages, project, now, abort: deps.abort,
           });
       for (const item of items) await store.saveEvidence(item);

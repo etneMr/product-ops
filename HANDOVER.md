@@ -304,7 +304,15 @@ Owner đã chốt: coordinator là code host, timeout 120s/nhánh retry 1, nhán
 
 Bộ case Phase 3: `bot/lib/investigate/fixtures/investigate-golden.json` (29 case: 14 chọn nhánh, 12 lỗi, 3 resume; 17 case critical) chạy bởi `investigate-golden.test.ts` cùng 6 test riêng (replay, evidence bất biến, từ chối incident sai trạng thái, scope environment, plan thuần, project chưa resolve không bao giờ `reported`). `npm test` 121/121. Sửa kèm: nhánh lark chỉ tính là có evidence khi `success`/`conflict`, nếu không incident sang `needs_input`. Fixture tự soạn, là sàn hồi quy, chưa thay cho mẫu thật.
 
-Chưa làm: adapter thật (`lark`, `meegle`, `prd`, `source`, `log`; hiện chỉ có trong test), cờ `INCIDENT_INVESTIGATE` nối vào `batch-dispatch`, `listResumable` khi khởi động, chạy `--once` trên group thử. Lưu ý: mỗi lần vào `investigating` tăng `investigationVersion` nên retry từ `failed_retryable` chạy lại mọi nhánh; chỉ resume sau crash (vẫn `investigating`) mới bỏ qua nhánh đã xong.
+Adapter và nối vào listener (2026-12-15):
+
+- Bật bằng `LARK_INCIDENT_PIPELINE=1 INCIDENT_INVESTIGATE=1` (mặc định tắt). Khi bật, batch có incident được coordinator điều tra thay vì mở phiên room; **không gửi gì cho ai**. Batch không có incident (chưa cấu hình triage) vẫn vào room như cũ. Mỗi lần poll đầu sau khi khởi động, `resumeInvestigations` chạy tối đa 3 incident còn dở (`listResumable`).
+- `branches/lark.ts` (trích thread đã lưu, không mạng), `branches/log.ts` (stack trace/dòng log dán trong thread; link Grafana chỉ trích dẫn, không mở), `branches/source.ts` (lấy file:dòng từ stack frame, `git ls-files` + đọc cửa sổ 20 dòng trong repo catalog, không ghi, chặn thoát khỏi repo; không dùng GitNexus). Đường dẫn trong stack là working tree, không phải bản deploy; provenance ghi rõ.
+- `prd` và `meegle` **chưa có adapter**: kênh listener chỉ có `host.kv` và `send`, không có `host.files` hay `host.mcp`. Coordinator ghi `missing: unavailable`, không tính là lỗi. Muốn có phải đưa handle đó vào kênh hoặc gọi qua một đường khác (cần quyết định).
+- Adapter vắng mặt giờ là `missing`, không còn `error`. `incident-store` thêm `addIncidentMessages`/`incidentMessages` để coordinator đọc lại tin của incident.
+- Test: `adapters.test.ts` (7 test, gồm một repo git thật tạm). `npm test` 128/128, `npm run check` pass.
+
+Chưa làm: adapter `prd` và `meegle`, chạy `--once` trên group thử có thread, `source` qua GitNexus, đo chất lượng evidence trên mẫu thật.
 
 Điều kiện vào, nợ Phase 2, thiết kế coordinator, thứ tự làm và quyết định cần owner nằm ở [docs/plans/phase-3-prep.md](docs/plans/phase-3-prep.md). Baseline lúc soạn: `npm run check` pass, `npm test` 79/79.
 

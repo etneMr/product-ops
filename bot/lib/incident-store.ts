@@ -42,6 +42,7 @@ const k = {
   incident: (id: string) => `${OPS}incident/${id}`,
   index: () => `${OPS}incidents`,
   evidence: (id: string) => `${OPS}evidence/${id}`,
+  incMessages: (id: string) => `${OPS}incident-messages/${id}`,
   report: (incidentId: string, v: number) => `${OPS}report/${incidentId}/${v}`,
   delivery: (key: string) => `${OPS}delivery/${key}`,
   thread: (chatId: string, threadId: string) => `${OPS}thread/${chatId}/${threadId}`,
@@ -461,6 +462,25 @@ export function createIncidentStore(options: IncidentStoreOptions) {
     });
   }
 
+  /** Remember which stored messages an incident was built from (append-only, deduplicated). */
+  async function addIncidentMessages(incidentId: string, chatId: string, messageIds: string[]): Promise<void> {
+    await update(kv, k.incMessages(incidentId), (cur) => {
+      const have = Array.isArray(cur) ? (cur as { chatId: string; messageId: string }[]) : [];
+      const fresh = messageIds.filter((id) => !have.some((h) => h.chatId === chatId && h.messageId === id)).map((messageId) => ({ chatId, messageId }));
+      return fresh.length === 0 ? { result: undefined } : { write: toJson([...have, ...fresh]), result: undefined };
+    });
+  }
+
+  async function incidentMessages(incidentId: string): Promise<IncomingMessage[]> {
+    const refs = await kv.get(k.incMessages(incidentId));
+    const out: IncomingMessage[] = [];
+    for (const r of Array.isArray(refs) ? (refs as { chatId: string; messageId: string }[]) : []) {
+      const m = await getMessage(r.chatId, r.messageId);
+      if (m) out.push(m);
+    }
+    return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.messageId.localeCompare(b.messageId));
+  }
+
   async function getEvidence(evidenceId: string): Promise<EvidenceItem | undefined> {
     const raw = await kv.get(k.evidence(evidenceId));
     return raw === undefined ? undefined : parseContract("EvidenceItem", raw);
@@ -574,6 +594,8 @@ export function createIncidentStore(options: IncidentStoreOptions) {
     listResumable,
     saveEvidence,
     getEvidence,
+    addIncidentMessages,
+    incidentMessages,
     attachEvidence,
     saveReport,
     getReport,

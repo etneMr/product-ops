@@ -31,6 +31,12 @@ export type DispatchDeps = {
   isCurrent?: () => boolean;
   /** Most batches claimed per call; the rest wait for the next poll. */
   maxPerPoll?: number;
+  /**
+   * Read-only investigation (INCIDENT_INVESTIGATE=1). When set, a batch that
+   * has an incident is investigated instead of sent to the room; nothing is
+   * sent to anyone. Without an incident the batch still goes to the room.
+   */
+  investigate?: (incidentId: string) => Promise<{ state: string }>;
   onSent?: (batch: ConversationBatch, sessionId: string, incidentId: string | undefined) => void;
   log?: (line: string) => void;
 };
@@ -43,6 +49,8 @@ export type DispatchSummary = {
   retried: number;
   /** Reached the retry cap. Needs a look. */
   failed: number;
+  /** Investigated by the coordinator instead of sent to the room. */
+  investigated: number;
   /** Not claimed this call because of maxPerPoll. */
   deferred: number;
   incidents: string[];
@@ -58,7 +66,7 @@ export async function dispatchOpenBatches(deps: DispatchDeps): Promise<DispatchS
   const { store, chatId } = deps;
   const cap = deps.maxPerPoll ?? MAX_BATCHES_PER_POLL;
   const log = deps.log ?? (() => undefined);
-  const summary: DispatchSummary = { sent: 0, nonBug: 0, retried: 0, failed: 0, deferred: 0, incidents: [] };
+  const summary: DispatchSummary = { sent: 0, investigated: 0, nonBug: 0, retried: 0, failed: 0, deferred: 0, incidents: [] };
   let used = 0;
 
   for (const listed of await store.listOpenBatches()) {
@@ -105,6 +113,16 @@ export async function dispatchOpenBatches(deps: DispatchDeps): Promise<DispatchS
       if (incident && !summary.incidents.includes(incident.incidentId)) summary.incidents.push(incident.incidentId);
 
       const incidentId = incident?.incidentId ?? batch.incidentId;
+      if (deps.investigate && incidentId) {
+        await store.addIncidentMessages(incidentId, chatId, messages.map((m) => m.messageId));
+        const current = await store.getIncident(incidentId);
+        const runnable = current && ["triaged", "investigating", "failed_retryable"].includes(current.state);
+        const state = runnable ? (await deps.investigate(incidentId)).state : (current?.state ?? "unknown");
+        await store.setBatchStatus(batch.batchKey, "done", undefined, runnable ? `investigated:${state}` : `waiting:${state}`);
+        summary.investigated += 1;
+        log(`investigate ${incidentId}: ${runnable ? "đã chạy" : "chưa chạy"} -> ${state}`);
+        continue;
+      }
       const lines = messages.map(
         (m) => `[${m.createdAt}] ${m.sender.name || m.sender.id} (${m.messageId})${m.edited ? " (đã sửa)" : ""}: ${m.content.slice(0, 2_000)}`,
       );

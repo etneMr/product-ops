@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { createMemoryKv } from "@grok/agent-sdk/kv";
+import { dispatchOpenBatches } from "../batch-dispatch";
+import type { IncomingMessage } from "../contracts";
+import { createIncidentStore } from "../incident-store";
+import { processChatPoll } from "../ingest-pipeline";
+import type { LarkRawMessage } from "../lark-normalize";
+import { createAdapters, gitLocator } from "./adapters";
+import { runBranch } from "./branch";
+import { larkBranch } from "./branches/lark";
+import { logBranch } from "./branches/log";
+import { extractAnchors } from "./branches/source";
+import { investigate } from "./coordinator";
+
+const NOW = () => new Date("2026-12-15T03:00:00.000Z");
+const CHAT = "oc_real";
+
+function msg(id: string, content: string, extra: Partial<IncomingMessage> = {}): IncomingMessage {
+  return {
+    schemaVersion: 1, chatId: CHAT, messageId: id, sender: { id: "ou_a", name: "An", type: "user" },
+    createdAt: "2026-12-15T01:00:00.000Z", messageType: "text", content, resources: [], deleted: false, edited: false,
+    ingestedAt: "2026-12-15T02:00:00.000Z", ...extra,
+  };
+}
+
+async function incidentFor(store: ReturnType<typeof createIncidentStore>, m: IncomingMessage) {
+  const ing = await store.ingest(m);
+  const { incident } = await store.openIncident(ing.conversationKey, { actor: "h", reason: "r" });
+  return incident;
+}
+
+test("lark branch quotes live messages, flags edits and skips deleted ones", async () => {
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const incident = await incidentFor(store, msg("om_1", "x"));
+  const messages = [msg("om_1", "login lỗi", { edited: true }), msg("om_2", "secret", { deleted: true })];
+  const [item] = await runBranch({ branch: larkBranch, incident, messages, now: NOW });
+  assert.equal(item.status, "success");
+  assert.match(item.excerpt, /login lỗi/);
+  assert.match(item.excerpt, /\(edited\)/);
+  assert.doesNotMatch(item.excerpt, /secret/);
+  assert.equal(item.reference, "om_1");
+  assert.match(item.provenance, /1 deleted/);
+});
+
+test("log branch keeps pasted traces and quotes log links without opening them", async () => {
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const incident = await incidentFor(store, msg("om_1", "x"));
+  const trace = "TypeError: x is undefined\n    at Foo.bar (/app/src/a.js:10:5)\n    at run (/app/src/b.js:2:1)";
+  const items = await runBranch({
+    branch: logBranch, incident, now: NOW,
+    messages: [msg("om_1", trace), msg("om_2", "xem https://grafana.example.com/explore?x=1 nhé")],
+  });
+  assert.equal(items.length, 2);
+  assert.match(items[0].excerpt, /TypeError: x is undefined/);
+  assert.match(items[1].excerpt, /not opened/);
+  assert.equal(items[1].freshness, "unknown");
+});
+
+test("log branch with nothing log-like is missing evidence, not success", async () => {
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const incident = await incidentFor(store, msg("om_1", "x"));
+  const [item] = await runBranch({ branch: logBranch, incident, messages: [msg("om_1", "login lỗi")], now: NOW });
+  assert.equal(item.status, "missing");
+});
+
+test("extractAnchors reads stack frames, python frames and plain paths; refuses traversal", () => {
+  const anchors = extractAnchors([
+    "at Foo.bar (/app/src/pay/charge.ts:42:7)",
+    'File "svc/orders.py", line 9, in run',
+    "xem file src/ui/Button.tsx nhé",
+    "at x (../../etc/passwd.js:1:1)",
+  ]);
+  assert.deepEqual(anchors, [
+    { file: "/app/src/pay/charge.ts", line: 42 },
+    { file: "svc/orders.py", line: 9 },
+    { file: "src/ui/Button.tsx" },
+  ]);
+});
+
+test("source branch finds the file named in a stack frame inside a real git repo", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "p3-repo-"));
+  mkdirSync(path.join(dir, "src/pay"), { recursive: true });
+  writeFileSync(path.join(dir, "src/pay/charge.ts"), Array.from({ length: 60 }, (_, i) => `line ${i + 1}`).join("\n"));
+  execFileSync("git", ["-C", dir, "init", "-q"]);
+  execFileSync("git", ["-C", dir, "add", "."]);
+  const hits = await gitLocator(dir, { file: "/app/src/pay/charge.ts", line: 42 });
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].file, "src/pay/charge.ts");
+  assert.match(hits[0].text, /line 42/);
+  assert.equal(await gitLocator(dir, { file: "nope/missing.ts", line: 1 }).then((h) => h.length), 0);
+  // A repo path that is not a repository fails; the coordinator turns that into evidence.
+  await assert.rejects(() => gitLocator(mkdtempSync(path.join(tmpdir(), "p3-empty-")), { file: "a/b.ts" }));
+});
+
+test("coordinator with real adapters: PRD and Meegle are recorded as unavailable, the rest is kept", async () => {
+  const kv = createMemoryKv();
+  const store = createIncidentStore({ kv, holder: "b1", now: NOW });
+  const m = msg("om_1", "lỗi\nhttps://project.larksuite.com/onjs37/story/detail/5\nat Foo.bar (/app/src/a.js:1:1)");
+  let incident = await incidentFor(store, m);
+  incident = await store.setProject(incident.incidentId, { status: "resolved", project: "web" }, incident.stateVersion);
+  await store.transition(incident.incidentId, { to: "triaged", actor: "h", reason: "t", expectedVersion: incident.stateVersion });
+  const out = await investigate(incident.incidentId, {
+    store, now: NOW,
+    branches: createAdapters({ source: { repoPath: async () => undefined, locate: gitLocator } }),
+    loadMessages: async () => [m], prdMapped: () => true, sourceReady: () => true,
+  });
+  const byType: Record<string, string> = {};
+  for (const id of out.evidenceIds) { const e = (await store.getEvidence(id))!; byType[e.type] ??= `${e.status}:${e.excerpt}`; }
+  assert.equal(out.state, "reported");
+  assert.match(byType.lark, /^success/);
+  assert.match(byType.log, /^success/);
+  assert.match(byType.meegle, /^missing:unavailable/);
+  assert.match(byType.prd, /^missing:unavailable/);
+  assert.match(byType.source, /^error:no repository path/);
+});
+
+function raw(id: string, content: string): LarkRawMessage {
+  return { message_id: id, msg_type: "text", content, create_time: "2026-12-15 09:00", sender: { id: "ou_a", name: "An", sender_type: "user" } };
+}
+
+test("dispatch with investigate: no session is sent, batch done, incident investigated", async () => {
+  const kv = createMemoryKv();
+  const store = createIncidentStore({ kv, holder: "b1", now: NOW });
+  const projects = [{ id: "web", keywords: ["checkout"] }];
+  await processChatPoll({
+    store, chatId: CHAT, projects, now: NOW(), fetchThreadPage: async () => ({ messages: [], hasMore: false }),
+    chatMessages: [raw("om_1", "checkout lỗi 500 TypeError: x\n  at Foo.bar (/app/a.js:1:1)")],
+  });
+  const sent: string[] = [];
+  const ran: string[] = [];
+  const sum = await dispatchOpenBatches({
+    store, chatId: CHAT, projects, send: async (p) => { sent.push(p); return { id: "ses" }; },
+    buildPrompt: () => "p",
+    investigate: async (id) => { ran.push(id); return investigate(id, {
+      store, now: NOW, branches: createAdapters({}), loadMessages: (i) => store.incidentMessages(i), prdMapped: () => false, sourceReady: () => false,
+    }); },
+  });
+  assert.equal(sent.length, 0, "investigation sends nothing");
+  assert.equal(sum.investigated, 1);
+  assert.equal(ran.length, 1);
+  const inc = (await store.getIncident(ran[0]))!;
+  assert.equal(inc.state, "reported");
+  assert.ok(inc.evidenceIds.some((e) => e.includes(":lark:")));
+  assert.equal((await store.listOpenBatches()).length, 0);
+});

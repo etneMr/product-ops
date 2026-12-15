@@ -1,7 +1,10 @@
+import { stat } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import type { ChannelStartArgs, SendMessageFn } from "@grok/agent-sdk/channels";
 import type { ConversationBatch } from "./contracts";
 import { dispatchOpenBatches } from "./batch-dispatch";
+import { createAdapters, gitLocator } from "./investigate/adapters";
+import { investigate } from "./investigate/coordinator";
 import { processChatPoll } from "./ingest-pipeline";
 import { createIncidentStore, type IncidentStore } from "./incident-store";
 import { larkBin, redact, withLarkProfile } from "./lark-bin";
@@ -38,6 +41,11 @@ export const chatIdPattern = /^oc_[A-Za-z0-9]+$/;
  */
 export function incidentPipelineEnabled(): boolean {
   return process.env.LARK_INCIDENT_PIPELINE === "1";
+}
+
+/** Read-only investigation of incidents (needs the incident pipeline). Off by default. */
+export function investigationEnabled(): boolean {
+  return incidentPipelineEnabled() && process.env.INCIDENT_INVESTIGATE === "1";
 }
 
 export type RelayPhase = "stopped" | "starting" | "ready" | "exited";
@@ -129,6 +137,7 @@ type State = {
   send?: SendMessageFn;
   kv?: HostKvApi;
   store?: IncidentStore;
+  resumedGeneration?: number;
   logger?: (line: string) => void;
   phase: RelayPhase;
   wanted: boolean;
@@ -417,6 +426,55 @@ function batchPrompt(batch: ConversationBatch, chat: RelayChat, lines: string[],
 
 let triageWarned = false;
 
+type CatalogRow = { id?: unknown; path?: unknown };
+
+async function catalogRepo(s: State, project: string): Promise<string | undefined> {
+  const stored = (s.kv ? await s.kv.get("projects/catalog") : undefined) as { projects?: CatalogRow[] } | undefined;
+  const row = Array.isArray(stored?.projects) ? stored.projects.find((p) => p.id === project) : undefined;
+  return typeof row?.path === "string" ? row.path : undefined;
+}
+
+async function isGitRepo(dir: string | undefined): Promise<boolean> {
+  if (!dir) return false;
+  try {
+    await stat(`${dir}/.git`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Coordinator bound to this runtime. PRD and Meegle are not reachable from the listener. */
+function investigator(s: State): ((incidentId: string) => Promise<{ state: string }>) | undefined {
+  const store = s.store;
+  if (!investigationEnabled() || !store) return undefined;
+  const adapters = createAdapters({ source: { repoPath: (p) => catalogRepo(s, p), locate: gitLocator } });
+  return (incidentId) =>
+    investigate(incidentId, {
+      store,
+      branches: adapters,
+      loadMessages: (id) => store.incidentMessages(id),
+      prdMapped: () => false,
+      sourceReady: async (p) => isGitRepo(await catalogRepo(s, p)),
+      log: relayLog,
+    });
+}
+
+/** Once per listener start: pick up investigations a crash or restart left behind. */
+async function resumeInvestigations(s: State, run: (id: string) => Promise<{ state: string }>): Promise<void> {
+  if (!s.store || s.resumedGeneration === s.generation) return;
+  s.resumedGeneration = s.generation;
+  const open = (await s.store.listResumable()).filter((i) => i.state !== "new").slice(0, 3);
+  for (const inc of open) {
+    try {
+      const r = await run(inc.incidentId);
+      relayLog(`resume ${inc.incidentId}: ${r.state}`);
+    } catch (error) {
+      relayLog(`resume ${inc.incidentId} lỗi: ${error instanceof Error ? error.message : "không rõ"}`);
+    }
+  }
+}
+
 /** Dispatch the open batches of one chat through triage, the incident store and the room. */
 async function dispatchBatches(s: State, chat: RelayChat, generation: number): Promise<void> {
   const store = s.store;
@@ -432,10 +490,13 @@ async function dispatchBatches(s: State, chat: RelayChat, generation: number): P
     triageWarned = true;
     relayLog("triage chưa có model (bot/subagents/classify/model.dev.local.json): tin cần phân loại đi thẳng vào room, không mở incident");
   }
+  const run = investigator(s);
+  if (run) await resumeInvestigations(s, run);
   const summary = await dispatchOpenBatches({
     store,
     chatId: chat.chatId,
     send,
+    investigate: run,
     triage,
     projects: await projectKeywords(s),
     buildPrompt: (batch, lines, incidentId) => batchPrompt(batch, chat, lines, incidentId),
@@ -460,8 +521,8 @@ async function dispatchBatches(s: State, chat: RelayChat, generation: number): P
     },
   });
   s.failed += summary.failed;
-  if (summary.nonBug + summary.retried + summary.failed + summary.deferred > 0) {
-    relayLog(`${chat.name}: ${summary.nonBug} không phải lỗi, ${summary.retried} thử lại, ${summary.failed} bỏ, ${summary.deferred} chờ lần sau`);
+  if (summary.investigated + summary.nonBug + summary.retried + summary.failed + summary.deferred > 0) {
+    relayLog(`${chat.name}: ${summary.investigated} điều tra, ${summary.nonBug} không phải lỗi, ${summary.retried} thử lại, ${summary.failed} bỏ, ${summary.deferred} chờ lần sau`);
   }
 }
 
