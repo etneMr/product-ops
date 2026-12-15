@@ -302,6 +302,8 @@ Owner đã chốt: coordinator là code host, timeout 120s/nhánh retry 1, nhán
 
 Đã có `bot/lib/investigate/`: `branch.ts` (timeout/retry, mọi lỗi thành evidence `missing`/`error`), `plan.ts` (chọn nhánh thuần), `coordinator.ts` (tuần tự, lưu evidence sau mỗi nhánh, resume bỏ qua nhánh đã có evidence, kết thúc `reported` hoặc `needs_input`), `coordinator.test.ts` (7 test). `incident-store` thêm `getEvidence`. `npm test` gồm cả thư mục này: 86/86, `npm run check` pass.
 
+Bộ case Phase 3: `bot/lib/investigate/fixtures/investigate-golden.json` (29 case: 14 chọn nhánh, 12 lỗi, 3 resume; 17 case critical) chạy bởi `investigate-golden.test.ts` cùng 6 test riêng (replay, evidence bất biến, từ chối incident sai trạng thái, scope environment, plan thuần, project chưa resolve không bao giờ `reported`). `npm test` 121/121. Sửa kèm: nhánh lark chỉ tính là có evidence khi `success`/`conflict`, nếu không incident sang `needs_input`. Fixture tự soạn, là sàn hồi quy, chưa thay cho mẫu thật.
+
 Chưa làm: adapter thật (`lark`, `meegle`, `prd`, `source`, `log`; hiện chỉ có trong test), cờ `INCIDENT_INVESTIGATE` nối vào `batch-dispatch`, `listResumable` khi khởi động, chạy `--once` trên group thử. Lưu ý: mỗi lần vào `investigating` tăng `investigationVersion` nên retry từ `failed_retryable` chạy lại mọi nhánh; chỉ resume sau crash (vẫn `investigating`) mới bỏ qua nhánh đã xong.
 
 Điều kiện vào, nợ Phase 2, thiết kế coordinator, thứ tự làm và quyết định cần owner nằm ở [docs/plans/phase-3-prep.md](docs/plans/phase-3-prep.md). Baseline lúc soạn: `npm run check` pass, `npm test` 79/79.

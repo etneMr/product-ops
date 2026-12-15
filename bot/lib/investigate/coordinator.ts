@@ -80,7 +80,12 @@ export async function investigate(incidentId: string, deps: CoordinatorDeps): Pr
     }
 
     const needsProject = incident.project.status !== "resolved";
-    const hasLark = incident.evidenceIds.some((e) => e.includes(":lark:"));
+    let hasLark = false;
+    for (const e of incident.evidenceIds) {
+      if (!e.includes(":lark:")) continue;
+      const item = await store.getEvidence(e);
+      if (item && (item.status === "success" || item.status === "conflict")) hasLark = true;
+    }
     const to = needsProject || !hasLark ? "needs_input" : "reported";
     const reason = needsProject ? "project unresolved; owner must name it" : !hasLark ? "no thread evidence" : "evidence collected";
     incident = (await store.transition(incidentId, { to, actor: ACTOR, reason, expectedVersion: incident.stateVersion, outputIds: incident.evidenceIds })).incident;
