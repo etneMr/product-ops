@@ -130,7 +130,7 @@ export async function runBranch(input: RunBranchInput): Promise<EvidenceItem[]> 
         break; // a bad shape will not fix itself on retry
       }
       if (parsed.data.length === 0) {
-        return [make(0, { source: branch.id, excerpt: "", provenance: `${branch.id} branch`, freshness: "unknown", status: "missing" })];
+        return [make(0, { source: branch.id, excerpt: "no findings: the branch found nothing in this incident to look up", provenance: `${branch.id} branch`, freshness: "unknown", status: "missing" })];
       }
       return parsed.data.map((f, i) =>
         make(i, {

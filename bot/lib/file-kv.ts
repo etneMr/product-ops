@@ -1,6 +1,31 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { HostKvCasApi, KvCasResult } from "@grok/agent-sdk/kv";
+
+/** Refuse a file another live process already owns: two writers would silently overwrite each other. */
+function claimFile(path: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const lock = `${path}.lock`;
+  if (existsSync(lock)) {
+    const pid = Number(readFileSync(lock, "utf8"));
+    let alive = false;
+    try {
+      process.kill(pid, 0);
+      alive = pid !== process.pid;
+    } catch (error) {
+      alive = (error as NodeJS.ErrnoException).code === "EPERM"; // exists, owned by someone else
+    }
+    if (alive) throw new Error(`state file ${path} is in use by process ${pid}; pass another --state`);
+  }
+  writeFileSync(lock, String(process.pid));
+  process.once("exit", () => {
+    try {
+      if (readFileSync(lock, "utf8") === String(process.pid)) unlinkSync(lock);
+    } catch {
+      // Lock already gone.
+    }
+  });
+}
 
 /**
  * A single-process KV that survives restarts: one JSON file, rewritten
@@ -10,6 +35,7 @@ import type { HostKvCasApi, KvCasResult } from "@grok/agent-sdk/kv";
  */
 export function createFileKv(path: string): HostKvCasApi {
   type Entry = { value: unknown; version: number };
+  claimFile(path);
   const data = new Map<string, Entry>();
   let counter = 0;
   if (existsSync(path)) {

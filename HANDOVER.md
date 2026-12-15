@@ -312,7 +312,11 @@ Adapter và nối vào listener (2026-12-15):
 - Adapter vắng mặt giờ là `missing`, không còn `error`. `incident-store` thêm `addIncidentMessages`/`incidentMessages` để coordinator đọc lại tin của incident.
 - Test: `adapters.test.ts` (10 test, gồm một repo git thật tạm). `npm test` 131/131, `npm run check` pass.
 
-Chưa làm: chạy `--once` trên group thử có thread, `source` qua GitNexus (`host.mcp` có sẵn), ánh xạ PRD theo project thay vì theo keyword, đo chất lượng evidence trên mẫu thật.
+Chạy thật 2026-12-15 trên Group test (`npm run listen -- --chat oc_49e1… --once --state <file riêng>`, `INCIDENT_INVESTIGATE=1`): tin forward của CS được triage `bug` (0.93) nhưng không nêu project nên `needs_input`; thread dưới một tin khác (root riêng, không phải tin forward) được triage `bug` (0.92), project `wellytalk-monorepo` lấy từ câu trả lời trong thread, coordinator chạy `lark` (success) và `source` (missing: thread không có stack frame hay đường dẫn file để tìm), kết thúc `reported`. Hai incident riêng là đúng luật (không gộp khác thread). Meegle/PRD không chạy trong cổng terminal (không có `host.mcp`/`host.files`) và thread không có link Meegle. Hệ thống không gửi gì ra Lark.
+
+Bài học: hai tiến trình dùng chung một file state (`--state` mặc định) ghi đè nhau và làm mất đăng ký nhóm, nên chạy lại bị ghi mốc ban đầu lần nữa. `file-kv` giờ giữ file `.lock` theo pid và từ chối khi tiến trình khác còn sống. Evidence `missing` do nhánh không tìm thấy gì giờ có lời giải thích thay vì excerpt rỗng.
+
+Chưa làm: tìm source theo ngữ nghĩa khi thread không có stack (ví dụ GitNexus query qua `host.mcp`), chạy `--once` trên group thử có thread, `source` qua GitNexus (`host.mcp` có sẵn), ánh xạ PRD theo project thay vì theo keyword, đo chất lượng evidence trên mẫu thật.
 
 Điều kiện vào, nợ Phase 2, thiết kế coordinator, thứ tự làm và quyết định cần owner nằm ở [docs/plans/phase-3-prep.md](docs/plans/phase-3-prep.md). Baseline lúc soạn: `npm run check` pass, `npm test` 79/79.
 

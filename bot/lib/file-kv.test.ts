@@ -42,3 +42,12 @@ test("gate args", () => {
   assert.deepEqual([o.chats, o.once, o.list], [["oc_a", "oc_b", "oc_c"], true, false]);
   assert.throws(() => parseGateArgs(["--nope"]));
 });
+
+test("file kv refuses a state file that another live process holds, and ignores a dead owner", async () => {
+  const { writeFileSync } = await import("node:fs");
+  const path = join(mkdtempSync(join(tmpdir(), "gate-")), "kv.json");
+  writeFileSync(`${path}.lock`, "1"); // pid 1 is always alive
+  assert.throws(() => createFileKv(path), /in use by process 1/);
+  writeFileSync(`${path}.lock`, "2147483646"); // no such process
+  assert.doesNotThrow(() => createFileKv(path));
+});
