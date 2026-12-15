@@ -288,11 +288,17 @@ Triage và dispatch (2026-12-15, sau retest `docs/reviews/phase-2-retest-2026-12
 - `npm run cases:triage` chạy bộ golden qua model thật (gói Claude). Lần chạy đầu: 53/54, critical 9/9; xem báo cáo retest.
 - Không có model cấu hình thì batch `classify` đi thẳng vào room như trước, không mở incident.
 
+- Cổng terminal: `npm run listen -- --list | --chat oc_xxx [--once]` (`bot/lib/terminal-gate.ts`, state riêng ở `.agent-serve/terminal-gate/kv.json`, phiên được in ra thay vì vào room). `LARK_RELAY_POLL_MS` đổi chu kỳ poll.
+
 Chưa làm:
 
 - Một chu kỳ trên group thử có thread và reply (chủ sở hữu chạy); chạy lặp triage; mẫu thật đã redact.
 - Tinh chỉnh từ khóa và ngưỡng từ mẫu thật (mục 7).
 - Chạy thật trên group đã chọn.
+
+## 6d. Phase 3: chuẩn bị (2026-12-15), chưa có code
+
+Điều kiện vào, nợ Phase 2, thiết kế coordinator, thứ tự làm và quyết định cần owner nằm ở [docs/plans/phase-3-prep.md](docs/plans/phase-3-prep.md). Baseline lúc soạn: `npm run check` pass, `npm test` 79/79.
 
 ## 7. Việc còn mở trước Phase 2
 

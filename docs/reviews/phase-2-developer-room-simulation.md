@@ -1,5 +1,7 @@
 # Phase 2 — giả lập phòng ban Developer trên Lark
 
+> Kết quả mới nhất và quyết định đóng Phase 2: [Retest 2026-12-15](phase-2-retest-2026-12-15.md). Phần đầu tài liệu này là snapshot trước khi sửa detector; xem mục cập nhật ở cuối để đối chiếu.
+
 > Ngày chạy: 2026-12-15 (+07)  
 > Phạm vi: host pipeline Phase 2 (`normalize → thread isolation → detection → batch → incident`)  
 > Dữ liệu: fixture đã redacted, không đọc hoặc gửi Lark thật
