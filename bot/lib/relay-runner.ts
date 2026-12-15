@@ -14,6 +14,8 @@ import type { LarkRawMessage } from "./lark-normalize";
 import { relayHeader } from "./relay-targets";
 import type { ProjectKeywords } from "./signal-features";
 import type { ThreadPage } from "./thread-poll";
+import { projectsForChat } from "./chat-projects";
+import { reportRound } from "./report/runtime";
 import { planTriageModel, type TriageModel } from "./triage";
 
 /** im.message.receive_v1 is bot-only, so the user identity polls the chats instead. */
@@ -403,14 +405,19 @@ async function fetchThreadPage(threadId: string, pageToken?: string): Promise<Th
   return { messages: data.messages ?? [], hasMore: data.has_more === true, ...(data.page_token ? { pageToken: data.page_token } : {}) };
 }
 
-async function projectKeywords(s: State): Promise<ProjectKeywords[]> {
+async function projectKeywords(s: State, chatId?: string): Promise<(ProjectKeywords & { name?: string; hint?: string })[]> {
+  const all = await catalogKeywords(s);
+  return chatId ? projectsForChat(all, chatId) : all;
+}
+
+async function catalogKeywords(s: State): Promise<(ProjectKeywords & { name?: string })[]> {
   const stored = (s.kv ? await s.kv.get("projects/catalog") : undefined) as { projects?: unknown } | undefined;
   if (!Array.isArray(stored?.projects)) return [];
   return stored.projects.flatMap((p) => {
     const row = p as { id?: unknown; name?: unknown; keywords?: unknown };
     if (typeof row.id !== "string") return [];
     const keywords = [row.name, ...(Array.isArray(row.keywords) ? row.keywords : [])].filter((k): k is string => typeof k === "string");
-    return [{ id: row.id, keywords }];
+    return [{ id: row.id, keywords, ...(typeof row.name === "string" ? { name: row.name } : {}) }];
   });
 }
 
@@ -440,6 +447,12 @@ async function catalogRepo(s: State, project: string): Promise<string | undefine
   return typeof row?.path === "string" ? row.path : undefined;
 }
 
+async function catalogName(s: State, project: string): Promise<string | undefined> {
+  const stored = (s.kv ? await s.kv.get("projects/catalog") : undefined) as { projects?: { id?: unknown; name?: unknown }[] } | undefined;
+  const row = Array.isArray(stored?.projects) ? stored.projects.find((p) => p.id === project) : undefined;
+  return typeof row?.name === "string" ? row.name : undefined;
+}
+
 async function isGitRepo(dir: string | undefined): Promise<boolean> {
   if (!dir) return false;
   try {
@@ -458,7 +471,7 @@ function investigator(s: State): ((incidentId: string) => Promise<{ state: strin
   const adapters = createAdapters({
     source: { repoPath: (p) => catalogRepo(s, p), locate: gitLocator },
     mcp: s.mcp,
-    prd: files ? { loadRows: async () => (await loadPrdDigest(files)).rows } : undefined,
+    prd: files ? { loadRows: async () => (await loadPrdDigest(files)).rows, projectName: (p) => catalogName(s, p) } : undefined,
   });
   return (incidentId) =>
     investigate(incidentId, {
@@ -509,7 +522,7 @@ async function dispatchBatches(s: State, chat: RelayChat, generation: number): P
     send,
     investigate: run,
     triage,
-    projects: await projectKeywords(s),
+    projects: await projectKeywords(s, chat.chatId),
     buildPrompt: (batch, lines, incidentId) => batchPrompt(batch, chat, lines, incidentId),
     isCurrent: () => generation === s.generation,
     log: relayLog,
@@ -589,7 +602,7 @@ async function pollChat(chat: RelayChat, generation: number): Promise<void> {
       chatId: chat.chatId,
       chatMessages: oldestFirst as LarkRawMessage[],
       fetchThreadPage,
-      projects: await projectKeywords(s),
+      projects: await projectKeywords(s, chat.chatId),
       now: new Date(pollStart),
       baseline: seen === undefined,
       sourceCursor: from === undefined ? "baseline" : new Date(from).toISOString(),
@@ -645,6 +658,13 @@ async function pollOnce(generation: number): Promise<void> {
     }
   }
   if (generation !== s.generation || !s.wanted) return;
+  if (investigationEnabled() && s.store && s.kv) {
+    try {
+      await reportRound({ store: s.store, kv: s.kv, log: relayLog });
+    } catch (error) {
+      relayLog(`report lỗi: ${error instanceof Error ? error.message : "không rõ"}`);
+    }
+  }
   s.lastPollAt = Date.now();
   if (errors.length > 0) throw new Error(errors.join("; "));
 }

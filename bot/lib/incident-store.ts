@@ -451,6 +451,17 @@ export function createIncidentStore(options: IncidentStoreOptions) {
     return out.sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || a.incidentId.localeCompare(b.incidentId));
   }
 
+  /** Incidents currently in one of `states`, oldest first. Read-only. */
+  async function listByState(states: readonly Incident["state"][]): Promise<Incident[]> {
+    const ids = await kv.get(k.index());
+    const out: Incident[] = [];
+    for (const id of Array.isArray(ids) ? (ids as string[]) : []) {
+      const inc = await readIncident(id);
+      if (inc && states.includes(inc.state)) out.push(inc);
+    }
+    return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.incidentId.localeCompare(b.incidentId));
+  }
+
   /** Evidence is immutable: the same id with different content is refused. */
   async function saveEvidence(input: unknown): Promise<{ evidence: EvidenceItem; created: boolean }> {
     const item = parseContract("EvidenceItem", input);
@@ -592,6 +603,7 @@ export function createIncidentStore(options: IncidentStoreOptions) {
     setProject,
     attachConversation,
     listResumable,
+    listByState,
     saveEvidence,
     getEvidence,
     addIncidentMessages,

@@ -209,6 +209,24 @@ test("prd branch returns saved rows whose keywords appear in the thread, best ma
   assert.equal(none[0].status, "missing");
 });
 
+test("prd branch with a project map keeps only rows naming that project; no project means no PRD evidence", async () => {
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const incident = await incidentFor(store, msg("om_1", "x"));
+  const row = (id: string, requirement: string) => ({ id, requirement, keywords: "checkout", source: "doc", status: "saved", link: `https://x/${id}`, excerpt: "", note: "" });
+  const branch = prdBranch({
+    loadRows: async () => [row("R1", "wellytalk-monorepo checkout flow"), row("R2", "billing-service checkout flow")],
+    projectName: async (p) => (p === "wellytalk" ? "wellytalk-monorepo" : undefined),
+  });
+  const thread = [msg("om_1", "checkout bị treo")];
+  const hit = await runBranch({ branch, incident, messages: thread, project: "wellytalk", now: NOW });
+  assert.deepEqual(hit.map((i) => i.reference), ["https://x/R1"]);
+  assert.match(hit[0].provenance, /names project wellytalk/);
+  const unknown = await runBranch({ branch, incident, messages: thread, project: "other", now: NOW });
+  assert.equal(unknown[0].status, "missing");
+  const none = await runBranch({ branch, incident, messages: thread, now: NOW });
+  assert.equal(none[0].status, "missing");
+});
+
 test("meegle branch: a work item that does not exist is missing evidence and is not retried", async () => {
   const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
   const incident = await incidentFor(store, msg("om_1", "x"));

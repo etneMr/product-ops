@@ -5,7 +5,7 @@
   "description": "agent project: product-ops",
   "scripts": {
     "check": "tsc --noEmit",
-    "test": "tsx --test bot/lib/*.test.ts bot/lib/investigate/*.test.ts",
+    "test": "tsx --test bot/lib/*.test.ts bot/lib/investigate/*.test.ts bot/lib/report/*.test.ts",
     "validate": "agent-sdk validate --dir .",
     "info": "agent-sdk info --dir . --json",
     "eval:list": "agent-sdk eval --dir . --list",

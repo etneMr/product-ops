@@ -1,0 +1,11 @@
+{
+  "$comment": "Nhóm Lark nào nói về dự án nào. Khóa là chat_id. Mỗi dự án là tên hoặc id trong danh mục, hoặc {project, hint} với hint là mô tả để triage chọn đúng khi nhóm có nhiều dự án. Nhóm không có ở đây thì triage chọn trong mọi dự án. Chỉ có một dự án thì triage mặc định chọn nó khi tin là lỗi.",
+  "chats": {
+    "oc_22f5290332cffdad11d0b462e2a8a765": ["wellytalk-monorepo"],
+    "oc_db01d78556dcf8a1e1eb56a366e7b7f4": [
+      { "project": "chat-sdk-iframe-frontend", "hint": "Trang SDK, hoặc những trang chat và website của khách nhúng chat vào." },
+      { "project": "cra-chat-bubble-plugin-frontend", "hint": "Trang visitor chat (bong bóng chat của khách truy cập) và giao tiếp với CS workbench." },
+      { "project": "cs-frontend", "hint": "Trang workbench, chat của CS. Giao diện thường màu hồng." }
+    ]
+  }
+}
