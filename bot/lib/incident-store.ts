@@ -2,11 +2,14 @@ import { randomUUID } from "node:crypto";
 import type { JsonValue } from "@grok/agent-sdk";
 import { type HostKvApi, supportsKvCas } from "@grok/agent-sdk/kv";
 import {
+  type BugSignal,
+  type ConversationBatch,
   type EvidenceItem,
   type Incident,
   type IncomingMessage,
   type KnowledgeProposal,
   type PersonalReport,
+  type ThreadEntry,
   parseContract,
 } from "./contracts";
 import {
@@ -40,6 +43,11 @@ const k = {
   evidence: (id: string) => `${OPS}evidence/${id}`,
   report: (incidentId: string, v: number) => `${OPS}report/${incidentId}/${v}`,
   delivery: (key: string) => `${OPS}delivery/${key}`,
+  thread: (chatId: string, threadId: string) => `${OPS}thread/${chatId}/${threadId}`,
+  threads: (chatId: string) => `${OPS}threads/${chatId}`,
+  batch: (key: string) => `${OPS}batch/${key}`,
+  batches: () => `${OPS}batches`,
+  signal: (key: string) => `${OPS}signal/${key}`,
   proposal: (id: string) => `${KNOWLEDGE}proposed/${id}`,
 };
 
@@ -98,6 +106,8 @@ async function create(kv: HostKvApi, key: string, value: Json): Promise<boolean>
 export type IngestResult = {
   /** False when this exact message revision was already ingested. */
   fresh: boolean;
+  /** True once the revision belongs to a persisted batch. Fresh-or-unbatched work is still owed. */
+  batched: boolean;
   ingestionKey: string;
   /** Canonical conversation key after alias resolution. */
   conversationKey: string;
@@ -186,7 +196,102 @@ export function createIncidentStore(options: IncidentStoreOptions) {
     const canonical = await resolveConversation(conversationKey(conversationOf(msg)));
     const fresh = await create(kv, k.event(key), toJson({ messageId: msg.messageId, conversationKey: canonical, at: msg.ingestedAt }));
     if (fresh) await kv.put(k.message(msg.chatId, msg.messageId), toJson(msg));
-    return { fresh, ingestionKey: key, conversationKey: canonical, incidentId: await incidentFor(canonical) };
+    const event = (await kv.get(k.event(key))) as { batchKey?: string } | undefined;
+    return { fresh, batched: typeof event?.batchKey === "string", ingestionKey: key, conversationKey: canonical, incidentId: await incidentFor(canonical) };
+  }
+
+  /** Save a batch (create-only) and mark its message revisions as batched. */
+  async function saveBatch(input: unknown): Promise<{ batch: ConversationBatch; created: boolean }> {
+    const batch = parseContract("ConversationBatch", input);
+    const created = await create(kv, k.batch(batch.batchKey), toJson(batch));
+    if (created) {
+      await update(kv, k.batches(), (cur) => {
+        const keys = Array.isArray(cur) ? (cur as string[]) : [];
+        return keys.includes(batch.batchKey) ? { result: undefined } : { write: [...keys, batch.batchKey], result: undefined };
+      });
+    }
+    for (const ingestKey of batch.ingestionKeys) {
+      await update(kv, k.event(ingestKey), (cur) =>
+        cur === undefined || (cur as { batchKey?: string }).batchKey ? { result: undefined } : { write: toJson({ ...(cur as object), batchKey: batch.batchKey }), result: undefined },
+      );
+    }
+    const stored = parseContract("ConversationBatch", await kv.get(k.batch(batch.batchKey)));
+    return { batch: stored, created };
+  }
+
+  async function getBatch(key: string): Promise<ConversationBatch | undefined> {
+    const raw = await kv.get(k.batch(key));
+    return raw === undefined ? undefined : parseContract("ConversationBatch", raw);
+  }
+
+  /** Status only moves forward: pending -> dispatched -> done. */
+  async function setBatchStatus(key: string, status: "dispatched" | "done", sessionId?: string): Promise<ConversationBatch> {
+    const order = { pending: 0, dispatched: 1, done: 2 } as const;
+    const next = await update(kv, k.batch(key), (cur) => {
+      if (cur === undefined) throw new Error(`unknown batch ${key}`);
+      const batch = parseContract("ConversationBatch", cur);
+      const addsSession = status === batch.status && sessionId !== undefined && batch.sessionId === undefined;
+      if (order[status] < order[batch.status] || (order[status] === order[batch.status] && !addsSession)) return { result: batch };
+      const out = parseContract("ConversationBatch", { ...batch, status, ...(sessionId ? { sessionId } : {}), updatedAt: at() });
+      return { write: toJson(out), result: out };
+    });
+    if (next.status === "done") {
+      await update(kv, k.batches(), (cur) => {
+        const keys = Array.isArray(cur) ? (cur as string[]) : [];
+        return keys.includes(key) ? { write: keys.filter((x) => x !== key), result: undefined } : { result: undefined };
+      });
+    }
+    return next;
+  }
+
+  /** Batches not finished yet, oldest first. A restart dispatches the pending ones again. */
+  async function listOpenBatches(): Promise<ConversationBatch[]> {
+    const keys = await kv.get(k.batches());
+    const out: ConversationBatch[] = [];
+    for (const key of Array.isArray(keys) ? (keys as string[]) : []) {
+      const batch = await getBatch(key);
+      if (batch && batch.status !== "done") out.push(batch);
+    }
+    return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.batchKey.localeCompare(b.batchKey));
+  }
+
+  /** The classification of one batch, recorded once. A replay returns the first one. */
+  async function recordSignal(key: string, input: unknown): Promise<{ signal: BugSignal; created: boolean }> {
+    const signal = parseContract("BugSignal", input);
+    const created = await create(kv, k.signal(key), toJson(signal));
+    const stored = parseContract("BugSignal", await kv.get(k.signal(key)));
+    return { signal: stored, created };
+  }
+
+  async function getThread(chatId: string, threadId: string): Promise<ThreadEntry | undefined> {
+    const raw = await kv.get(k.thread(chatId, threadId));
+    return raw === undefined ? undefined : parseContract("ThreadEntry", raw);
+  }
+
+  /** Create or change one thread entry. `fn` gets `undefined` for a new thread. */
+  async function updateThread(chatId: string, threadId: string, fn: (cur: ThreadEntry | undefined) => ThreadEntry | undefined): Promise<ThreadEntry | undefined> {
+    const result = await update(kv, k.thread(chatId, threadId), (raw) => {
+      const cur = raw === undefined ? undefined : parseContract("ThreadEntry", raw);
+      const next = fn(cur);
+      if (!next) return { result: cur };
+      const checked = parseContract("ThreadEntry", next);
+      return { write: toJson(checked), result: checked };
+    });
+    await update(kv, k.threads(chatId), (cur) => {
+      const ids = Array.isArray(cur) ? (cur as string[]) : [];
+      return ids.includes(threadId) ? { result: undefined } : { write: [...ids, threadId], result: undefined };
+    });
+    return result;
+  }
+
+  async function listThreads(chatId: string): Promise<ThreadEntry[]> {
+    const ids = await kv.get(k.threads(chatId));
+    const out: ThreadEntry[] = [];
+    for (const threadId of Array.isArray(ids) ? (ids as string[]) : []) {
+      const entry = await getThread(chatId, threadId);
+      if (entry) out.push(entry);
+    }
+    return out;
   }
 
   async function getMessage(chatId: string, messageId: string): Promise<IncomingMessage | undefined> {
@@ -238,6 +343,32 @@ export function createIncidentStore(options: IncidentStoreOptions) {
       return applyTransition(inc, { ...req, at: at() }).incident;
     });
     return { incident, applied };
+  }
+
+  /**
+   * Let one more conversation resolve to an incident (a merged top-level
+   * message). A conversation that already has another incident is left
+   * alone and reported back; merging two incidents needs the owner.
+   */
+  async function attachConversation(id: string, key: string): Promise<{ attached: boolean; conflict?: string }> {
+    const canonical = await resolveConversation(key);
+    const owner = await update(kv, k.conv(canonical), (cur) => (cur === undefined ? { write: id, result: id } : { result: cur as string }));
+    if (owner !== id) return { attached: false, conflict: owner };
+    await mutate(id, null, (inc) =>
+      inc.conversationKeys.includes(canonical)
+        ? undefined
+        : { ...inc, conversationKeys: [...inc.conversationKeys, canonical], stateVersion: inc.stateVersion + 1, updatedAt: at() },
+    );
+    return { attached: true };
+  }
+
+  /** Record the project resolution. Same value again is a no-op. */
+  async function setProject(id: string, project: Incident["project"], expectedVersion: number): Promise<Incident> {
+    return mutate(id, expectedVersion, (inc) =>
+      inc.project.status === project.status && inc.project.project === project.project
+        ? undefined
+        : { ...inc, project, stateVersion: inc.stateVersion + 1, updatedAt: at() },
+    );
   }
 
   /** Take the investigation lease before running model work. */
@@ -363,6 +494,14 @@ export function createIncidentStore(options: IncidentStoreOptions) {
     holder,
     ingest,
     getMessage,
+    saveBatch,
+    getBatch,
+    setBatchStatus,
+    listOpenBatches,
+    recordSignal,
+    getThread,
+    updateThread,
+    listThreads,
     linkThread,
     resolveConversation,
     incidentFor,
@@ -370,6 +509,8 @@ export function createIncidentStore(options: IncidentStoreOptions) {
     getIncident: readIncident,
     transition,
     claimInvestigation,
+    setProject,
+    attachConversation,
     listResumable,
     saveEvidence,
     attachEvidence,

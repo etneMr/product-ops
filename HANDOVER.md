@@ -243,6 +243,50 @@ Xác minh 2026-12-15: `npm run check` pass, `npm test` 41/41, `agent-sdk validat
 
 Chưa làm, thuộc Phase 2: gọi `ingest`/`openIncident` từ `relay-runner.ts`, gọi `listResumable` khi khởi động, dùng `claimDelivery` trong `relay-forward`.
 
+## 6c. Phase 2: Lark thread ingestion, detection và aggregation — code xong 2026-12-15, chưa chạy với Lark thật
+
+Bật bằng `LARK_INCIDENT_PIPELINE=1` (mặc định tắt; khi tắt listener chạy y như cũ, mỗi tin một phiên).
+
+| File | Nội dung |
+| --- | --- |
+| `bot/lib/lark-normalize.ts` | Đổi tin `lark-cli` sang `IncomingMessage`. Giờ `YYYY-MM-DD HH:mm` là giờ máy, chính xác tới phút; tin trùng phút giữ thứ tự nguồn. Tin có `thread_id` trong chat list là root của thread. |
+| `bot/lib/thread-poll.ts` | Đọc thread mới nhất trước, dừng khi trang có reply đã thấy hoặc hết thread. Chạm cap trang thì lưu token, lần poll sau đọc nối phần còn thiếu. Thread không hoạt động quá 7 ngày thì ngừng poll. |
+| `bot/lib/signal-features.ts` | Feature tất định: dấu hiệu lỗi (5xx, exception, stack frame, mã lỗi, trace id, link Meegle), từ khóa bug, project khớp keyword, câu xác nhận/emoji, kiểm tra "có thông tin mới". Danh sách từ khóa là bản đầu, chưa có mẫu thật. |
+| `bot/lib/ingest-pipeline.ts` | Mỗi chu kỳ: chuẩn hóa → lưu (dedup theo bản tin) → mỗi conversation một batch → quyết định. `open_incident` chỉ khi có dấu hiệu lỗi rõ và đúng một project; có từ khóa bug thì `classify`; còn lại chỉ cập nhật snapshot. Reply có thông tin mới trên conversation đã có incident thì `update_incident` (incident `reported`/`needs_input` mở lại sang `investigating`). `applyClassification` nhận `BugSignal`: non-bug không mở gì, chắc chắn + một project thì `triaged`, còn lại `needs_input`. |
+| `bot/lib/incident-store.ts` | Thêm thread registry, batch (lưu trước khi gọi model), signal ghi một lần, `setProject`. |
+| `bot/lib/relay-runner.ts` | Khi bật cờ: gọi pipeline, poll thread qua `+threads-messages-list`, mở một phiên cho mỗi batch `pending` (đánh dấu `dispatched` trước khi gửi, nên lỗi lúc gửi thì mất batch đó chứ không gửi trùng). Batch còn `pending` sau crash được gửi ở lần poll sau. |
+| `bot/lib/ingest-pipeline.test.ts` | 13 test cho gate Phase 2 bằng fixture. |
+
+Gate Phase 2 (bằng fixture, chưa có dữ liệu thật):
+
+- Không thông báo trùng: đạt; replay và crash giữa lưu tin và tạo batch đều chỉ ra một batch.
+- Hai thread không rò context: đạt.
+- Reply mới dưới root cũ cập nhật đúng incident: đạt, kể cả khi root nằm ngoài cửa sổ chat.
+- Tin không phải bug/FYI không tạo việc: đạt.
+- Sửa, xóa, trùng, phân trang có hành vi tất định: đạt. Giới hạn: tin sửa chỉ được thấy nếu nằm trong trang mới nhất của thread.
+
+Xác minh 2026-12-15: `npm run check` pass, `npm test` 54/54, `agent-sdk validate` pass. Lệnh thread kiểm bằng `--dry-run`; dạng JSON trả về (`data.messages`, `has_more`, `page_token`) lấy theo tài liệu `lark-cli`, chưa đọc thật.
+
+Test thật trên Group test 2026-12-15 (4 tin: 3 forward và 1 câu hỏi, cùng người gửi trong 3 phút): bản đầu chỉ bắt 1/3 tin báo lỗi và tách câu hỏi khỏi forward. Đã sửa:
+
+- Thêm từ khóa bug tiếng Anh (`help check`, `not working`, `can't`, `wrong`, `issue`…) và tiếng Trung (`问题`, `报错`, `异常`, `失败`…).
+- Gộp tin top-level liên tiếp của cùng người gửi (khoảng cách ≤ 5 phút, chuỗi ≤ 10 phút) thành một batch; plan §7.3 đã ghi ngoại lệ này. Chuỗi có thể gộp cả những forward không liên quan; `classify` quyết định tiếp.
+- `sessionId` giờ được ghi vào batch sau khi gửi.
+
+Chạy lại logic mới trên 4 tin đó: một batch `classify`. `npm test` 57/57.
+
+Sửa detector theo review `docs/reviews/phase-2-developer-room-simulation.md` (2026-12-15):
+
+- Tín hiệu mạnh mở incident không qua model; tín hiệu yếu chỉ tới `classify`. Bỏ qua câu báo đã fix và cụm trung tính; nhận tin không dấu; bắt `*Exception`, `không hiển thị`.
+- `phase2-developer-room.test.ts` assert theo `expected`. Thêm `detection-golden.test.ts` + `fixtures/detection-golden.json` (51 case, gate cứng cho critical và không mở incident cho non-bug). `npm test` 63/63.
+- Golden set là fixture tự soạn nên chỉ là sàn hồi quy; cần mẫu thật đã redact.
+
+Chưa làm:
+
+- Đổi kết quả `classify` (văn bản) sang `BugSignal` có cấu trúc để gọi `applyClassification`; hiện phiên batch đi vào room như tin listener cũ.
+- Tinh chỉnh từ khóa và ngưỡng từ mẫu thật (mục 7).
+- Chạy thật trên group đã chọn.
+
 ## 7. Việc còn mở trước Phase 2
 
 Không chặn Phase 0, nhưng cần trước khi chạy Lark detection thật:

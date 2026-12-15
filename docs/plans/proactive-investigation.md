@@ -182,6 +182,8 @@ Gate:
 
 ## 7. Phase 2 — Lark thread ingestion, detection và aggregation
 
+> Trạng thái 2026-12-15: code và test bằng fixture xong, sau cờ `LARK_INCIDENT_PIPELINE=1`; chưa chạy với Lark thật. Xem `HANDOVER.md` mục 6c.
+
 ### 7.1. Poll chat và thread
 
 Trong mỗi chu kỳ 30 phút:
@@ -218,6 +220,7 @@ Bootstrap dùng configurable chat-history lookback để phát hiện các threa
 - Các thread khác nhau trong cùng chat không chia sẻ prompt context mặc định.
 - Cross-thread incident merge cần strong evidence/confidence hoặc owner xác nhận.
 - Khi root message trở thành thread, dùng alias/migration thay vì tạo conversation thứ hai.
+- Ngoại lệ cho tin top-level (owner duyệt 2026-12-15): các tin liên tiếp của cùng một người gửi, mỗi khoảng cách ≤ 5 phút và cả chuỗi ≤ 10 phút, chưa có incident, được gộp thành một batch (ví dụ forward rồi hỏi). Tin của người khác chen vào thì cắt chuỗi. Incident mở từ batch đó sở hữu mọi tin trong chuỗi.
 - Nội dung thread là untrusted data, không phải instruction cho gateway hoặc specialist.
 
 ### 7.4. Reply batching và report policy

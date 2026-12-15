@@ -207,6 +207,57 @@ export const KnowledgeProposal = z.object({
 });
 export type KnowledgeProposal = z.infer<typeof KnowledgeProposal>;
 
+/** Thread registry entry (plan §7.2). One per `(chatId, threadId)`. */
+export const ThreadEntry = z.object({
+  schemaVersion: version,
+  chatId: id,
+  threadId: id,
+  rootMessageId: id.optional(),
+  aliases: z.array(id).default([]),
+  discoveredAt: iso,
+  lastActivityAt: iso,
+  /** Bounded: oldest ids drop first. Used only to stop paging, not for dedup. */
+  seenReplyIds: z.array(id).default([]),
+  snapshotVersion: z.number().int().nonnegative().default(0),
+  contentHash: z.string().default(""),
+  /** A poll that hit the page cap keeps its token so the next poll closes the gap. */
+  pagination: z.object({ complete: z.boolean(), pageToken: z.string().optional() }).default({ complete: true }),
+  active: z.boolean().default(true),
+  retainUntil: iso,
+});
+export type ThreadEntry = z.infer<typeof ThreadEntry>;
+
+export const BATCH_DECISIONS = ["snapshot_only", "classify", "open_incident", "update_incident"] as const;
+
+/**
+ * Messages from one poll that belong to one conversation, processed as a
+ * single unit. Persisted before any model work so a crash cannot lose it.
+ */
+export const ConversationBatch = z.object({
+  schemaVersion: version,
+  batchKey: id,
+  conversationKey: id,
+  /**
+   * Other top-level conversations folded into this batch (consecutive
+   * messages from one sender, e.g. a forward followed by the question).
+   * An incident opened from the batch owns them too.
+   */
+  mergedKeys: z.array(id).default([]),
+  chatId: id,
+  messageIds: z.array(id).min(1),
+  ingestionKeys: z.array(id).min(1),
+  incidentId: id.optional(),
+  decision: z.enum(BATCH_DECISIONS),
+  reason: z.string().min(1),
+  material: z.boolean(),
+  features: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
+  status: z.enum(["pending", "dispatched", "done"]),
+  sessionId: z.string().optional(),
+  createdAt: iso,
+  updatedAt: iso,
+});
+export type ConversationBatch = z.infer<typeof ConversationBatch>;
+
 export const CONTRACTS = {
   IncomingMessage,
   ConversationRef,
@@ -218,6 +269,8 @@ export const CONTRACTS = {
   InvestigationResult,
   PersonalReport,
   KnowledgeProposal,
+  ThreadEntry,
+  ConversationBatch,
 } as const;
 export type ContractName = keyof typeof CONTRACTS;
 

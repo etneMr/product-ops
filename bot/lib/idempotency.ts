@@ -44,9 +44,15 @@ export function conversationOf(msg: IncomingMessage): ConversationRef {
  * Ingestion: one key per message revision. Replaying the same poll page
  * repeats the key; an edit or delete is a new revision and a new key.
  */
-export function ingestionKey(msg: Pick<IncomingMessage, "chatId" | "messageId" | "updatedAt" | "createdAt" | "deleted">): string {
-  const revision = msg.deleted ? "deleted" : (msg.updatedAt ?? msg.createdAt);
+export function ingestionKey(msg: Pick<IncomingMessage, "chatId" | "messageId" | "updatedAt" | "createdAt" | "deleted" | "content">): string {
+  // Lark times have minute precision, so the content is part of the revision.
+  const revision = msg.deleted ? ["deleted"] : [msg.updatedAt ?? msg.createdAt, msg.content];
   return `ingest:${hashOf([msg.chatId, msg.messageId, revision])}`;
+}
+
+/** One batch per conversation and exact set of message revisions. */
+export function batchKey(conversation: string, ingestionKeys: readonly string[]): string {
+  return `batch:${hashOf([conversation, [...ingestionKeys].sort()])}`;
 }
 
 /** Incident update: same incident, target state and inputs means the same write. */
