@@ -133,7 +133,7 @@ export type Incident = z.infer<typeof Incident>;
 export const EvidenceItem = z.object({
   schemaVersion: version,
   evidenceId: id,
-  type: z.enum(["lark", "meegle", "prd", "source", "log", "other"]),
+  type: z.enum(["lark", "meegle", "prd", "source", "log", "image", "other"]),
   source: z.string().min(1),
   retrievedAt: iso,
   scope: z.object({ project: id.optional(), environment: z.string().optional() }).default({}),

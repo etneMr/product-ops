@@ -30,6 +30,9 @@ export function planBranches(input: PlanInput): PlannedBranch[] {
   if (MEEGLE_LINK.test(body)) out.push({ branch: "meegle", reason: "message links a Meegle work item" });
   if (resolved && input.prdMapped) out.push({ branch: "prd", reason: `project ${input.incident.project.project} has a PRD mapping` });
   if (resolved && input.sourceReady) out.push({ branch: "source", reason: `project ${input.incident.project.project} resolves to one repository checkout` });
+  if (input.messages.some((m) => !m.deleted && m.resources.some((r) => r.kind === "image" || r.kind === "video" || r.kind === "media"))) {
+    out.push({ branch: "image", reason: "thread has screenshots or screen recordings that carry the symptom" });
+  }
   if (LOG_URL.test(body) || STACK_FRAME.test(body) || LOG_LINES.test(body)) {
     out.push({ branch: "log", reason: "thread contains log lines, a stack trace or a log link" });
   }

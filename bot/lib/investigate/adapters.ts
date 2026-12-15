@@ -2,6 +2,7 @@ import type { Branch, BranchId } from "./branch";
 import { larkBranch } from "./branches/lark";
 import { meegleBranch, type McpReader } from "./branches/meegle";
 import { prdBranch, type PrdDeps } from "./branches/prd";
+import { imageBranch, type ImageDeps } from "./branches/image";
 import { logBranch } from "./branches/log";
 import { gitLocator, sourceBranch, type SourceDeps } from "./branches/source";
 
@@ -10,6 +11,8 @@ export type AdapterDeps = {
   source?: SourceDeps;
   mcp?: McpReader;
   prd?: PrdDeps;
+  /** Without it the image branch is recorded as unavailable. */
+  image?: ImageDeps;
 };
 
 /**
@@ -25,6 +28,7 @@ export function createAdapters(deps: AdapterDeps): Partial<Record<BranchId, Bran
     ...(deps.source ? { source: sourceBranch(deps.source) } : {}),
     ...(deps.mcp ? { meegle: meegleBranch(deps.mcp) } : {}),
     ...(deps.prd ? { prd: prdBranch(deps.prd) } : {}),
+    ...(deps.image ? { image: imageBranch(deps.image) } : {}),
   };
 }
 

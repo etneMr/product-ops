@@ -4,6 +4,7 @@ import type { ChannelStartArgs, SendMessageFn } from "@grok/agent-sdk/channels";
 import type { ConversationBatch } from "./contracts";
 import { dispatchOpenBatches } from "./batch-dispatch";
 import { createAdapters, gitLocator } from "./investigate/adapters";
+import { claudeImageDescriber, claudeVideoDescriber, larkImageDownloader, larkVideoDownloader, swiftFrameExtractor } from "./investigate/image-reader";
 import { investigate } from "./investigate/coordinator";
 import type { McpReader } from "./investigate/branches/meegle";
 import { loadPrdDigest, type PrdFiles } from "./prd-store";
@@ -471,6 +472,7 @@ function investigator(s: State): ((incidentId: string) => Promise<{ state: strin
   const adapters = createAdapters({
     source: { repoPath: (p) => catalogRepo(s, p), locate: gitLocator },
     mcp: s.mcp,
+    image: { download: larkImageDownloader(), describe: claudeImageDescriber(), video: { download: larkVideoDownloader(), frames: swiftFrameExtractor(), describe: claudeVideoDescriber() } },
     prd: files ? { loadRows: async () => (await loadPrdDigest(files)).rows, projectName: (p) => catalogName(s, p) } : undefined,
   });
   return (incidentId) =>

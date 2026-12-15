@@ -7,7 +7,7 @@ import type { EvidenceItem, Incident, IncomingMessage } from "../contracts";
  * coordinator: every failure becomes an EvidenceItem that says what is
  * missing, so a missing source is never read as a conclusion.
  */
-export const BRANCH_IDS = ["lark", "meegle", "prd", "source", "log"] as const;
+export const BRANCH_IDS = ["lark", "meegle", "prd", "source", "log", "image"] as const;
 export type BranchId = (typeof BRANCH_IDS)[number];
 
 export const DEFAULT_BRANCH_TIMEOUT_MS = 120_000;
