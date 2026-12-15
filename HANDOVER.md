@@ -316,7 +316,9 @@ Chạy thật 2026-12-15 trên Group test (`npm run listen -- --chat oc_49e1… 
 
 Bài học: hai tiến trình dùng chung một file state (`--state` mặc định) ghi đè nhau và làm mất đăng ký nhóm, nên chạy lại bị ghi mốc ban đầu lần nữa. `file-kv` giờ giữ file `.lock` theo pid và từ chối khi tiến trình khác còn sống. Evidence `missing` do nhánh không tìm thấy gì giờ có lời giải thích thay vì excerpt rỗng.
 
-Chưa làm: tìm source theo ngữ nghĩa khi thread không có stack (ví dụ GitNexus query qua `host.mcp`), chạy `--once` trên group thử có thread, `source` qua GitNexus (`host.mcp` có sẵn), ánh xạ PRD theo project thay vì theo keyword, đo chất lượng evidence trên mẫu thật.
+Tạm dừng theo yêu cầu owner: không làm và không chạy GitNexus (kể cả tìm source theo ngữ nghĩa) cho tới khi owner nhắc lại. Nhánh `source` chỉ dùng stack frame/đường dẫn trong thread.
+
+Chưa làm: chạy `--once` trên group thử có thread, ánh xạ PRD theo project thay vì theo keyword, đo chất lượng evidence trên mẫu thật.
 
 Điều kiện vào, nợ Phase 2, thiết kế coordinator, thứ tự làm và quyết định cần owner nằm ở [docs/plans/phase-3-prep.md](docs/plans/phase-3-prep.md). Baseline lúc soạn: `npm run check` pass, `npm test` 79/79.
 
