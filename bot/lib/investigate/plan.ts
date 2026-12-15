@@ -7,7 +7,7 @@ export type PlanInput = {
   messages: readonly IncomingMessage[];
   /** The resolved project has a saved PRD mapping. */
   prdMapped: boolean;
-  /** The resolved project resolves to exactly one repository with a ready graph. */
+  /** The resolved project resolves to exactly one repository checkout that exists on this machine. */
   sourceReady: boolean;
 };
 
@@ -29,7 +29,7 @@ export function planBranches(input: PlanInput): PlannedBranch[] {
   const resolved = input.incident.project.status === "resolved" && input.incident.project.project;
   if (MEEGLE_LINK.test(body)) out.push({ branch: "meegle", reason: "message links a Meegle work item" });
   if (resolved && input.prdMapped) out.push({ branch: "prd", reason: `project ${input.incident.project.project} has a PRD mapping` });
-  if (resolved && input.sourceReady) out.push({ branch: "source", reason: `project ${input.incident.project.project} resolves to one repository with a ready graph` });
+  if (resolved && input.sourceReady) out.push({ branch: "source", reason: `project ${input.incident.project.project} resolves to one repository checkout` });
   if (LOG_URL.test(body) || STACK_FRAME.test(body) || LOG_LINES.test(body)) {
     out.push({ branch: "log", reason: "thread contains log lines, a stack trace or a log link" });
   }

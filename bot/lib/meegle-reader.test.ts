@@ -7,5 +7,5 @@ test("meegle reader: no token means no connection; only the read tool is callabl
   const reader = createMeegleReader("test-token");
   assert.deepEqual(reader.names(), ["meegle"]);
   await assert.rejects(() => reader.callTool("meegle", "update_field", {}), /refused/);
-  await assert.rejects(() => reader.callTool("gitnexus", "get_workitem_brief", {}), /refused/);
+  await assert.rejects(() => reader.callTool("other", "get_workitem_brief", {}), /refused/);
 });

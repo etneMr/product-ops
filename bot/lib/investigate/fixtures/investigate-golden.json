@@ -22,7 +22,7 @@
     { "id": "plan-07-source-ready", "group": "plan", "critical": false,
       "messages": ["export CSV lỗi"], "project": "web", "prdMapped": false, "sourceReady": true,
       "expect": { "branches": ["lark", "source"], "state": "reported" } },
-    { "id": "plan-08-source-graph-not-ready", "group": "plan", "critical": true,
+    { "id": "plan-08-source-repo-not-ready", "group": "plan", "critical": true,
       "messages": ["export CSV lỗi"], "project": "web", "prdMapped": false, "sourceReady": false,
       "expect": { "branches": ["lark"], "state": "reported", "notCalled": ["source"] } },
     { "id": "plan-09-js-stack-trace", "group": "plan", "critical": false,

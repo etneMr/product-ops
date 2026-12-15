@@ -34,8 +34,6 @@ export type AtlasProject = {
   areas: string[];
   remote: string;
   keywords: string[];
-  graph: string[];
-  graphNote: string;
   indexedAt: string;
 };
 
@@ -63,8 +61,7 @@ export function readAtlasProjects(value: unknown): { projects: AtlasProject[]; e
     }
     const keywords = asStrings(item.keywords);
     const areas = asStrings(item.areas);
-    const graph = asStrings(item.graph);
-    if (keywords === undefined || areas === undefined || graph === undefined) {
+    if (keywords === undefined || areas === undefined) {
       return { projects: [], error: "Kho dự án đã lưu không đọc được." };
     }
     projects.push({
@@ -74,8 +71,6 @@ export function readAtlasProjects(value: unknown): { projects: AtlasProject[]; e
       areas,
       remote: asString(item.remote) ?? "",
       keywords,
-      graph,
-      graphNote: asString(item.graphNote) ?? "",
       indexedAt: asString(item.indexedAt) ?? "",
     });
   }
@@ -102,7 +97,6 @@ export function renderAtlasPart(input: { data: AtlasData; playgroundBase: string
   const mapApi = `${base}/v1/channels/map`;
   const saved = new Set(input.data.savedPaths);
   const links = linkRows(input.data.rows, input.data.projects);
-  const missingKeywords = input.data.projects.filter((project) => project.graphNote === "").length;
   const agents = AGENTS.map(
     (agent) => `<li class="agent${agent.writesPrd ? " writes" : ""}">
       <strong>${escapeText(agent.id)}</strong>
@@ -155,27 +149,16 @@ export function renderAtlasPart(input: { data: AtlasData; playgroundBase: string
       const related = input.data.rows.filter((row) => (links.get(row.id) ?? []).some((item) => item.id === project.id));
       const shown = related.slice(0, 8);
       const more = related.length - shown.length;
-      const keywordChips =
-        project.graphNote !== ""
-          ? ""
-          : [
-              `<span class="chip chip--warn">Chưa analyze</span>`,
-              ...project.keywords.slice(0, 16).map((keyword) => `<span class="chip">${escapeText(keyword)}</span>`),
-              project.keywords.length > 16 ? `<span class="chip">+${formatNum(project.keywords.length - 16)}</span>` : "",
-            ].join("");
-      const graphChips =
-        project.graph.length === 0
-          ? ""
-          : project.graph
-              .slice(0, 10)
-              .map((label) => `<span class="chip chip--accent">${escapeText(label)}</span>`)
-              .join("") + (project.graph.length > 10 ? `<span class="chip chip--accent">+${formatNum(project.graph.length - 10)}</span>` : "");
+      const keywordChips = [
+        ...project.keywords.slice(0, 16).map((keyword) => `<span class="chip">${escapeText(keyword)}</span>`),
+        project.keywords.length > 16 ? `<span class="chip">+${formatNum(project.keywords.length - 16)}</span>` : "",
+      ].join("");
       const traits = [
         project.areas.length > 0 ? project.areas.join(" / ") : "",
         remoteHost(project.remote),
         project.indexedAt === "" ? "Chưa index" : `Index ${formatTime(project.indexedAt)}`,
       ].filter((trait) => trait !== "");
-      const text = `${project.name} ${project.path} ${project.keywords.join(" ")} ${project.graph.join(" ")} ${traits.join(" ")} ${related.map((row) => row.id).join(" ")}`;
+      const text = `${project.name} ${project.path} ${project.keywords.join(" ")} ${traits.join(" ")} ${related.map((row) => row.id).join(" ")}`;
       const relatedTags =
         shown.length === 0
           ? `<p class="muted-line">Chưa có yêu cầu PRD nhắc tới repo này.</p>`
@@ -190,7 +173,6 @@ export function renderAtlasPart(input: { data: AtlasData; playgroundBase: string
         </header>
         <p class="repo-path mono">${escapeText(project.path)}</p>
         <p class="repo-traits">${traits.map((trait) => `<span>${escapeText(trait)}</span>`).join("")}</p>
-        ${graphChips === "" ? "" : `<div class="tags">${graphChips}</div>`}
         ${keywordChips === "" ? "" : `<div class="tags">${keywordChips}</div>`}
         <div class="repo-prd"><span class="repo-label">PRD liên quan</span>${relatedTags}</div>
       </article>`;
@@ -198,9 +180,6 @@ export function renderAtlasPart(input: { data: AtlasData; playgroundBase: string
     .join("");
   const notes = [
     input.data.catalogError === undefined ? "" : `<p class="note">${escapeText(input.data.catalogError)}</p>`,
-    missingKeywords > 0
-      ? `<p class="note">${formatNum(missingKeywords)} repo chưa analyze. Chọn repo rồi bấm Index, mỗi repo có thể mất vài phút.</p>`
-      : "",
   ].join("");
   const body = `<div class="wrap">
     <header class="page-head">
@@ -242,7 +221,7 @@ export function renderAtlasPart(input: { data: AtlasData; playgroundBase: string
       <p class="empty" id="prd-none" hidden>Không có yêu cầu nào khớp bộ lọc.</p>
     </section>
     <section class="block" id="repos" aria-labelledby="repos-h">
-      <div class="block-head"><div><h2 id="repos-h">Repo đã index</h2><p>Index chạy GitNexus analyze và lấy cụm chức năng từ code.</p></div></div>
+      <div class="block-head"><div><h2 id="repos-h">Repo đã index</h2><p>Index làm mới tên và remote của repo đã nhận diện.</p></div></div>
       <div class="index-bar panel">
         <label class="check"><input type="checkbox" id="pick-visible" /> Chọn các repo đang hiện</label>
         <div class="actions">
@@ -405,11 +384,10 @@ function atlasScript(mapApi: string): string {
     if (selectedButton instanceof HTMLButtonElement) selectedButton.disabled = true;
     if (allButton instanceof HTMLButtonElement) allButton.disabled = true;
     let indexed = 0;
-    let graphed = 0;
     let missing = 0;
     const failed = [];
     for (let i = 0; i < ids.length; i += 1) {
-      status.textContent = "Đang analyze " + (i + 1) + "/" + ids.length + ". Mỗi repo có thể mất vài phút.";
+      status.textContent = "Đang index " + (i + 1) + "/" + ids.length + ".";
       try {
         const response = await fetch(mapApi + "/index", {
           method: "POST",
@@ -419,7 +397,6 @@ function atlasScript(mapApi: string): string {
         const payload = await response.json().catch(() => null);
         if (!response.ok) throw new Error(payload && payload.error ? payload.error : "Không index được.");
         indexed += payload && payload.indexed ? payload.indexed : 0;
-        graphed += payload && payload.graphed ? payload.graphed : 0;
         missing += payload && Array.isArray(payload.missing) ? payload.missing.length : 0;
         if (payload && Array.isArray(payload.failed)) failed.push(...payload.failed);
       } catch (error) {
@@ -427,7 +404,7 @@ function atlasScript(mapApi: string): string {
       }
     }
     const failNote = failed.length > 0 ? " Lỗi " + failed.length + ": " + failed[0] : "";
-    status.textContent = "Đã analyze " + indexed + " repo, " + graphed + " repo có cụm chức năng" + (missing > 0 ? ", " + missing + " thư mục không còn." : ".") + failNote;
+    status.textContent = "Đã index " + indexed + " repo" + (missing > 0 ? ", " + missing + " thư mục không còn." : ".") + failNote;
     if (indexed > 0) setTimeout(() => location.reload(), 1200);
     else {
       syncIndexButton();

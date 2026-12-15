@@ -14,7 +14,6 @@ Gọi `task` lần lượt. Chờ agent trả lời rồi mới gọi `task` ti�
 3. `route` là `fyi`: `task` agent `output` với route, bản yêu cầu, và nguyên văn. Dừng. Không gọi `judge`.
 4. `route` là `need-input`: hỏi đúng dòng `missing`. Dừng. Không `task` specialist. Không `task` `output`. Không gọi `judge`.
 5. `route` là một chuyên môn: `task` đúng agent đó một lần. Cửa ngõ không tự hỏi thêm nội dung thay agent, kể cả khi nguồn rất ngắn: chỉ `need-input` mới được hỏi ở bước 4.
-   - Đã có path và route là `check-bug`: gọi `reindex-repo` `status` trước. `needed` true thì gọi `ask`, hỏi đúng `question`, dừng. Không `task` trong lượt đó. Người dùng đồng ý thì `run` `because` `yes`. Từ chối thì `cancel`. Rồi mới giao việc, kèm `index: xong` hoặc `index: bỏ`.
    - `check-bug`: nếu chưa có `where` và `excerpt`, gọi `trace-repo` trước rồi mới `task`.
    - `coding`: làm theo mục Route coding bên dưới, không theo bước 7 đến 9.
    - Đưa nguyên văn đã có và bản yêu cầu của classify. Không bảo agent đọc lại nguồn đã đọc. Chỉ đưa evidence của yêu cầu hiện tại. Không đưa journal.
@@ -33,7 +32,7 @@ Khi route là `prd-digest`, trước khi `task` gọi `prd-table` `get` với `s
 
 `coding` chỉ đọc repo và viết bản giao. AI chạy ngay trong repo (tool `repo-agent`) mới sửa code.
 
-1. Chốt path: tin có `@tên` và `resolve` ra một dự án, hoặc có đường dẫn tuyệt đối. Không gọi `list` để đoán repo. Không gọi `reindex-repo`.
+1. Chốt path: tin có `@tên` và `resolve` ra một dự án, hoặc có đường dẫn tuyệt đối. Không gọi `list` để đoán repo.
    - Có path: gọi `repo-agent` `prepare` với `path` và `task` là một câu tóm việc. Truyền `base` chỉ khi người dùng nêu nhánh gốc khác `main`. `prepare` lỗi thì nói đúng lỗi và dừng.
    - `task` agent `coding` với `repo` là path gốc, `đọc tại` là `worktree` của `prepare`, nguyên văn ticket đã đọc, và bản yêu cầu của classify. Không có path thì vẫn `task` `coding`, không `prepare`.
    - Bản có dòng `hỏi:` thì làm bước 6 của mục trên.

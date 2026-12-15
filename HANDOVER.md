@@ -6,7 +6,7 @@
 
 ## 1. Kết luận ngắn
 
-`product-ops` là một Developer Multi-Agent PoC chạy được trên `@grok/agent-sdk`. Reactive room, Lark polling, Meegle read-only, PRD index, project registry, GitNexus source trace, coding agent, trace/usage và eval suite đã có.
+`product-ops` là một Developer Multi-Agent PoC chạy được trên `@grok/agent-sdk`. Reactive room, Lark polling, Meegle read-only, PRD index, project registry, tra source theo đường dẫn (`trace-repo`), coding agent, trace/usage và eval suite đã có.
 
 Proactive investigation chưa hoàn thành. Listener hiện chỉ lấy message mới trong chat và mở một session cho từng message. Hệ thống chưa đọc thread replies, chưa aggregate message thành incident, chưa có durable investigation state và chưa có Grafana connection.
 
@@ -56,7 +56,6 @@ Input
           ├─ need-input -> gateway hỏi và dừng
           ├─ fyi -> output
           └─ specialist route
-               ├─ check-bug/coding có thể dừng ở GitNexus reindex question
                └─ specialist
                     ├─ có dòng `hỏi:` -> gateway hỏi và dừng
                     └─ judge lần 1
@@ -88,7 +87,7 @@ Các subagent: `classify`, `find-bug`, `check-bug`, `prd-digest`, `summarize-rep
 | Meegle | Read-only MCP; workspace mặc định `onjs37` |
 | PRD | `prd-table` + `prd-digest` |
 | Project registry | `projects` trong `host.kv` |
-| Source evidence | GitNexus + `trace-repo` |
+| Source evidence | `trace-repo` (theo đường dẫn màn hình) |
 | Coding | Local branch + commit; không push/PR |
 | Grafana/Loki/Tempo | Chưa có tool/connection |
 | Relay delivery | `relay-forward`, có enable/eval/dedup gates |
@@ -114,7 +113,6 @@ Yêu cầu:
 - Cursor login hoặc `CURSOR_API_KEY` cho model turns.
 - `lark-cli` trên `PATH`, đã `config init` và `auth login`.
 - `.env.local` có `MEEGLE_MCP_TOKEN` nếu dùng Meegle.
-- GitNexus là optional dependency cho source graph.
 
 Chạy đầy đủ agent + web:
 
@@ -307,7 +305,7 @@ Bộ case Phase 3: `bot/lib/investigate/fixtures/investigate-golden.json` (29 ca
 Adapter và nối vào listener (2026-12-15):
 
 - Bật bằng `LARK_INCIDENT_PIPELINE=1 INCIDENT_INVESTIGATE=1` (mặc định tắt). Khi bật, batch có incident được coordinator điều tra thay vì mở phiên room; **không gửi gì cho ai**. Batch không có incident (chưa cấu hình triage) vẫn vào room như cũ. Mỗi lần poll đầu sau khi khởi động, `resumeInvestigations` chạy tối đa 3 incident còn dở (`listResumable`).
-- `branches/lark.ts` (trích thread đã lưu, không mạng), `branches/log.ts` (stack trace/dòng log dán trong thread; link Grafana chỉ trích dẫn, không mở), `branches/source.ts` (lấy file:dòng từ stack frame, `git ls-files` + đọc cửa sổ 20 dòng trong repo catalog, không ghi, chặn thoát khỏi repo; không dùng GitNexus). Đường dẫn trong stack là working tree, không phải bản deploy; provenance ghi rõ.
+- `branches/lark.ts` (trích thread đã lưu, không mạng), `branches/log.ts` (stack trace/dòng log dán trong thread; link Grafana chỉ trích dẫn, không mở), `branches/source.ts` (lấy file:dòng từ stack frame, `git ls-files` + đọc cửa sổ 20 dòng trong repo catalog, không ghi, chặn thoát khỏi repo). Đường dẫn trong stack là working tree, không phải bản deploy; provenance ghi rõ.
 - `branches/meegle.ts` đọc link work item trong thread qua `host.mcp` (kết nối `meegle`), **chỉ gọi `get_workitem_brief`** (test khẳng định). Không có kết nối/token thì `missing: unavailable`; unauthorized thì `missing`, không retry. `branches/prd.ts` đọc digest PRD đã lưu từ `host.files`, chọn dòng có keyword xuất hiện trong thread (tối đa 3, tin cậy theo số keyword khớp); chỉ là văn bản đã lưu, không đọc lại tài liệu gốc. Channel `onStart` nhận `host.mcp` và `host.files`; trước đó mình chỉ truyền `host.kv` nên tưởng không dùng được.
 - Adapter vắng mặt giờ là `missing`, không còn `error`. `incident-store` thêm `addIncidentMessages`/`incidentMessages` để coordinator đọc lại tin của incident.
 - Test: `adapters.test.ts` (10 test, gồm một repo git thật tạm). `npm test` 131/131, `npm run check` pass.
@@ -318,7 +316,7 @@ Bài học: hai tiến trình dùng chung một file state (`--state` mặc đ�
 
 Cổng terminal giờ có Meegle thật: `bot/lib/meegle-reader.ts` (MCP client SDK sẵn có, header `X-Mcp-Token` từ `MEEGLE_MCP_TOKEN`, chỉ cho gọi `get_workitem_brief`, tool khác bị từ chối trong code). Kiểm 2026-12-15: token hợp lệ, server trả `WorkItemNotFound` cho work item 1, nhánh meegle ghi `missing: not found` (không retry). Chạy thật có link ticket (issue 15436323, trạng thái CLOSED, P0): nhánh `meegle` đọc được, `lark` 4 tin, `source` missing (thread không có stack/đường dẫn). Phát hiện: mô tả ticket chứa tài khoản và mật khẩu test dạng văn bản. Đã sửa: mọi excerpt qua `redactSecrets` (dòng giống credential), Meegle được tóm tắt gọn (`summarizeBrief`: id, tên, loại, trạng thái, người, mô tả không bảng/ảnh/đường dẫn link, bỏ email), link chỉ giữ host. Đây chỉ là lớp an toàn theo dòng, chưa phải data policy (HANDOVER §7 mục 6 vẫn mở). Mật khẩu đó từng hiện trong log terminal của phiên làm việc và trong state tạm; state tạm đã dựng lại sạch.
 
-Tạm dừng theo yêu cầu owner: không làm và không chạy GitNexus (kể cả tìm source theo ngữ nghĩa) cho tới khi owner nhắc lại. Nhánh `source` chỉ dùng stack frame/đường dẫn trong thread.
+**Đã gỡ GitNexus khỏi dự án (2026-12-15, theo yêu cầu owner):** xóa host-connection `gitnexus`, `gitnexus-run`, `gitnexus-index`, tool `reindex-repo` và `reindex-gate` (cùng test). `trace-repo` chỉ còn tìm theo đường dẫn màn hình, không còn `where` từ graph. Catalog dự án bỏ `graph`/`graphNote`; nút Index trên bản đồ chỉ làm mới tên và remote, không còn sinh `keywords` từ cụm chức năng (keywords đã lưu giữ nguyên, dự án mới chỉ có tên repo). Route `check-bug` không còn câu hỏi index lại. Nhánh `source` của Phase 3 chỉ dùng stack frame và đường dẫn trong thread.
 
 Chưa làm: chạy `--once` trên group thử có thread, ánh xạ PRD theo project thay vì theo keyword, đo chất lượng evidence trên mẫu thật.
 

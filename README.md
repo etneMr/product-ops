@@ -6,7 +6,7 @@ Agent cửa ngõ cho việc product-ops, viết bằng `@grok/agent-sdk`. Đây 
 | --- | --- |
 | `find-bug` | Tìm log liên quan và nói chỗ, lý do |
 | `summarize-report` | Tóm tắt một hội thoại hoặc report |
-| `check-bug` | Đối chiếu bug với source đã analyze bằng GitNexus |
+| `check-bug` | Đối chiếu bug với đoạn source tìm theo đường dẫn màn hình |
 | `prd-digest` | Lập mục lục PRD, trả lời một yêu cầu, đọc và gửi tin Lark |
 | `classify` | Chọn route cho room |
 | `clarify` | Nêu yêu cầu, câu còn mở và chỗ lệch PRD |
@@ -23,7 +23,6 @@ Prompt của agent nằm ở `bot/instructions.md`. Hướng dẫn cho coding ag
 - Node 22.13 trở lên. Không chạy CLI bằng Bun.
 - Tài khoản Cursor đã đăng nhập: `npx agent-sdk login`, hoặc biến `CURSOR_API_KEY`. Lượt chạy của model cần cái này.
 - [`lark-cli`](https://www.npmjs.com/package/@larksuite/cli) trên `PATH` (hoặc đặt `LARK_CLI` là đường dẫn tới nó), đã `config init` cho app Lark và `auth login`.
-- Tùy chọn: `gitnexus` cho `trace-repo` và bản đồ dự án. Host tự gọi `npx -y gitnexus@latest mcp`.
 
 ## Cài đặt
 
@@ -137,7 +136,6 @@ bot/
   skills/             lark, prd-outline
   schedules/          weekday-digest (08:00 giờ Việt Nam, thứ Hai đến thứ Sáu)
   mcp-connections/    meegle (chỉ đọc)
-  host-connections/   gitnexus
   hooks/              memory, usage
   lib/                code dùng chung, không được discover
 evals/                eval theo filesystem
@@ -151,7 +149,7 @@ Agent con chỉ nhận `description`, model và prompt. Tool, skill, và channel
 
 ## Hosted deploy (không phải target hiện tại)
 
-Runtime đã chốt chạy trên máy Mac cá nhân. Các bước dưới đây chỉ để tham khảo; Lark user keychain, checkout local và GitNexus không tự hoạt động trên hosted runtime.
+Runtime đã chốt chạy trên máy Mac cá nhân. Các bước dưới đây chỉ để tham khảo; Lark user keychain, checkout local không tự hoạt động trên hosted runtime.
 
 1. Commit và push lên một nhánh.
 2. `npx agent-sdk validate --dir .`
@@ -159,4 +157,4 @@ Runtime đã chốt chạy trên máy Mac cá nhân. Các bước dưới đây 
 4. `npx agent-sdk deploy --dir .` trong terminal của bạn. Lần deploy đầu in một alias token một lần. Cất token đó.
 5. Đặt secret: `printf %s "$MEEGLE_MCP_TOKEN" | npx agent-sdk secret set product-ops MEEGLE_MCP_TOKEN`.
 
-Tool dùng `lark-cli`, thư mục local, hoặc GitNexus chỉ chạy được trên máy có các công cụ đó.
+Tool dùng `lark-cli`, hoặc thư mục local chỉ chạy được trên máy có các công cụ đó.

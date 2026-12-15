@@ -28,7 +28,6 @@ type CatalogProject = {
   name: string;
   path: string;
   keywords: string[];
-  graph: string[];
 };
 
 type TraceResult = {
@@ -42,7 +41,7 @@ type TraceResult = {
 
 export default defineTool({
   description:
-    "Đọc graph GitNexus của đúng một repo đã analyze và trả vị trí symbol cộng một đoạn source ngắn. Graph không có symbol thì tìm thư mục trùng đường dẫn trong câu hỏi. Không sửa file, không commit, không đề xuất patch.",
+    "Tìm chỗ trong source của đúng một repo đã nhận diện theo đường dẫn màn hình trong câu hỏi, rồi trả vị trí và một đoạn source ngắn. Không có đường dẫn trùng thì không trả vị trí. Không sửa file, không commit, không đề xuất patch.",
   inputSchema,
   effect: "read",
   async execute(input, ctx): Promise<TraceResult> {
@@ -55,53 +54,18 @@ export default defineTool({
     }
     const project = matched[0];
     if (project === undefined) return { match: "none", where: [] };
-    let queryText = "";
-    try {
-      const result = await ctx.host.mcp.callTool("gitnexus", "query", {
-        search_query: input.question,
-        repo: project.path,
-        limit: 3,
-        max_symbols: 5,
-        include_content: false,
-        maxTokens: 1200,
-      });
-      queryText = textOf(result.content);
-      if (result.isError === true) return { match: "one", project: brief(project), where: [], error: "GitNexus không trả lời." };
-    } catch {
-      return { match: "one", project: brief(project), where: [], error: "GitNexus không trả lời." };
+    const located = await locateByScreenPath(project.path, input.question);
+    if (located === undefined) {
+      return { match: "one", project: brief(project), where: [], note: "Không có thư mục nào trùng đường dẫn màn hình trong câu hỏi." };
     }
-    let where = placesFrom(queryText).slice(0, 5);
-    let note = where.length === 0 ? "Graph không có cụm khớp câu hỏi." : undefined;
-    let fromPath = false;
-    if (where.length === 0) {
-      const located = await locateByScreenPath(project.path, input.question);
-      if (located !== undefined) {
-        where = located.where;
-        note = "Graph không có symbol khớp. Đoạn source lấy từ đường dẫn trong câu hỏi.";
-        fromPath = true;
-      }
-    }
-    const focus = where.find((place) => place.startLine !== undefined) ?? where[0];
-    if (focus !== undefined && !fromPath) {
-      try {
-        await ctx.host.mcp.callTool("gitnexus", "context", {
-          name: focus.name,
-          file_path: focus.file,
-          repo: project.path,
-          include_content: false,
-          maxTokens: 800,
-        });
-      } catch {
-        // Vị trí từ query vẫn đủ cho báo cáo khi context không trả lời.
-      }
-    }
+    const focus = located.where[0];
     const excerpt = focus === undefined ? undefined : await readExcerpt(project.path, focus);
     return {
       match: "one",
       project: brief(project),
-      where,
+      where: located.where,
       excerpt: excerpt === undefined || focus === undefined ? undefined : { file: focus.file, text: excerpt },
-      note,
+      note: "Vị trí lấy từ đường dẫn trong câu hỏi, không phải từ phân tích code.",
     };
   },
 });
@@ -248,52 +212,6 @@ async function rankFile(
   return { file, line: renderedLine > 0 ? renderedLine : line, score };
 }
 
-function textOf(content: ReadonlyArray<{ type: string; text?: string }>): string {
-  return content
-    .filter((item) => item.type === "text" && typeof item.text === "string")
-    .map((item) => item.text)
-    .join("\n");
-}
-
-function placesFrom(text: string): Place[] {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start < 0 || end <= start) return [];
-  let value: unknown;
-  try {
-    value = JSON.parse(text.slice(start, end + 1));
-  } catch {
-    return [];
-  }
-  const found: Place[] = [];
-  walk(value, found);
-  return found;
-}
-
-function walk(value: unknown, found: Place[]): void {
-  if (found.length >= 8) return;
-  if (Array.isArray(value)) {
-    for (const item of value) walk(item, found);
-    return;
-  }
-  if (typeof value !== "object" || value === null) return;
-  const file = Reflect.get(value, "filePath");
-  const name = Reflect.get(value, "name");
-  if (typeof file === "string" && file.includes("/") && typeof name === "string" && name !== "") {
-    const startLine = Reflect.get(value, "startLine");
-    const endLine = Reflect.get(value, "endLine");
-    if (!found.some((item) => item.file === file && item.name === name)) {
-      found.push({
-        name,
-        file,
-        startLine: typeof startLine === "number" ? startLine : undefined,
-        endLine: typeof endLine === "number" ? endLine : undefined,
-      });
-    }
-  }
-  for (const key of Object.keys(value)) walk(Reflect.get(value, key), found);
-}
-
 async function readExcerpt(projectPath: string, place: Place): Promise<string | undefined> {
   if (place.file.includes("..") || path.isAbsolute(place.file)) return undefined;
   let project: string;
@@ -333,11 +251,10 @@ async function loadCatalog(kv: { get(key: string): Promise<unknown> }): Promise<
     const name = field(item, "name");
     const projectPath = field(item, "path");
     const keywords = strings(Reflect.get(item, "keywords"));
-    const graph = strings(Reflect.get(item, "graph"));
-    if (id === undefined || name === undefined || projectPath === undefined || keywords === undefined || graph === undefined) {
+    if (id === undefined || name === undefined || projectPath === undefined || keywords === undefined) {
       return { projects: [], error: "Kho dự án đã lưu không đọc được." };
     }
-    parsed.push({ id, name, path: projectPath, keywords, graph });
+    parsed.push({ id, name, path: projectPath, keywords });
   }
   return { projects: parsed };
 }
@@ -351,8 +268,7 @@ function resolveMention(projects: readonly CatalogProject[], mention: string): C
   if (byName.length > 0) return byName;
   return projects.filter(
     (project) =>
-      project.keywords.some((keyword) => foldMention(keyword) === token) ||
-      project.graph.some((label) => foldMention(label) === token),
+      project.keywords.some((keyword) => foldMention(keyword) === token),
   );
 }
 

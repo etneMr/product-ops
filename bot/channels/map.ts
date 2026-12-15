@@ -6,8 +6,7 @@ import { redirectPath } from "../lib/dashboard";
 import { loadRoomCards } from "../lib/room-card";
 import { labelKey } from "../lib/room-mark";
 import { loadUsageIndex } from "../lib/usage-index";
-import { analyzeRepo, readAnalyzedLabels } from "../lib/gitnexus-run";
-import { featureKeywords, readRepoIdentity } from "../lib/project-index";
+import { readRepoIdentity } from "../lib/project-index";
 import { ensurePrdOutline, listSavedPrdFiles, loadPrdDigest, parsePrdSource, persistPrdDigest, type PrdFiles } from "../lib/prd-store";
 import { omitPrdDocument, omitPrdPage, omitPrdRow, wikiToken } from "../lib/prd-text";
 import { suggestMentions } from "../lib/suggest";
@@ -283,7 +282,6 @@ export default defineChannel({
           indexed: result.indexed,
           missing: result.missing,
           failed: result.failed,
-          graphed: result.graphed,
         });
       },
     }),
@@ -318,25 +316,23 @@ async function indexProjects(
   indexed: number;
   missing: string[];
   failed: string[];
-  graphed: number;
   error?: string;
   status: number;
 }> {
   const value = await kv.get(CATALOG_KEY);
   if (value === undefined) {
-    return { indexed: 0, missing: [], failed: [], graphed: 0, error: "Chưa có dự án trong chỉ mục.", status: 404 };
+    return { indexed: 0, missing: [], failed: [], error: "Chưa có dự án trong chỉ mục.", status: 404 };
   }
   if (!isRecord(value) || !Array.isArray(value.projects)) {
-    return { indexed: 0, missing: [], failed: [], graphed: 0, error: "Kho dự án đã lưu không đọc được.", status: 500 };
+    return { indexed: 0, missing: [], failed: [], error: "Kho dự án đã lưu không đọc được.", status: 500 };
   }
   const loaded = readAtlasProjects(value);
   if (loaded.error !== undefined) {
-    return { indexed: 0, missing: [], failed: [], graphed: 0, error: loaded.error, status: 500 };
+    return { indexed: 0, missing: [], failed: [], error: loaded.error, status: 500 };
   }
   const wanted = ids === "all" ? loaded.projects : loaded.projects.filter((project) => ids.includes(project.id));
   const missing = ids === "all" ? [] : ids.filter((id) => !loaded.projects.some((project) => project.id === id));
   let indexed = 0;
-  let graphed = 0;
   const failed: string[] = [];
   for (const project of wanted) {
     const record = value.projects.find((entry) => isRecord(entry) && entry.id === project.id);
@@ -349,27 +345,13 @@ async function indexProjects(
       missing.push(project.name);
       continue;
     }
-    const analyzed = await analyzeRepo(project.path);
-    if (!analyzed.ok) {
-      failed.push(`${project.name}: ${analyzed.error}`);
-      continue;
-    }
-    const graph = await readAnalyzedLabels(project.path);
-    if (!graph.saved) {
-      failed.push(`${project.name}: không đọc được cụm từ graph.`);
-      continue;
-    }
-    record.keywords = featureKeywords(graph.labels);
-    record.graph = graph.labels;
-    record.graphNote = graph.note;
     record.indexedAt = new Date().toISOString();
     record.name = identity.name;
     if (identity.remote !== "") record.remote = identity.remote;
     indexed += 1;
-    if (graph.labels.length > 0) graphed += 1;
     await kv.put(CATALOG_KEY, value as never);
   }
-  return { indexed, missing, failed, graphed, status: 200 };
+  return { indexed, missing, failed, status: 200 };
 }
 
 async function removeProject(

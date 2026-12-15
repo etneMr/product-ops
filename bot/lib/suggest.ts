@@ -11,7 +11,6 @@ type SuggestProject = {
   name: string;
   path: string;
   keywords: readonly string[];
-  graph?: readonly string[];
 };
 
 type SuggestRow = {
@@ -76,7 +75,7 @@ function scoreProject(project: SuggestProject, query: string): number {
   const name = foldMention(project.name);
   if (name.startsWith(query)) return 100;
   if (name.includes(query)) return 80;
-  const labels = [...project.keywords, ...(project.graph ?? [])];
+  const labels = project.keywords;
   if (labels.some((keyword) => foldMention(keyword).startsWith(query))) return 70;
   if (labels.some((keyword) => foldMention(keyword).includes(query))) return 50;
   const base = foldMention(project.path.split(/[/\\]/).pop() ?? "");

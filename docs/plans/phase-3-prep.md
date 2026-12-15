@@ -44,7 +44,7 @@ Theo AGENTS.md: host sở hữu chọn nhánh, timeout, retry, cap chi phí, ghi
 
 | File | Vai trò |
 | --- | --- |
-| `bot/lib/investigate/plan.ts` | Hàm thuần `planBranches(incident, evidenceSoFar)` → danh sách nhánh có lý do (Lark luôn có; Meegle/PRD khi có link hoặc project map; source khi đúng một repo và graph sẵn sàng; log khi có URL/log đính kèm) |
+| `bot/lib/investigate/plan.ts` | Hàm thuần `planBranches(incident, evidenceSoFar)` → danh sách nhánh có lý do (Lark luôn có; Meegle/PRD khi có link hoặc project map; source khi đúng một repo có checkout trên máy; log khi có URL/log đính kèm) |
 | `bot/lib/investigate/branch.ts` | Kiểu `Branch`, wrapper timeout + retry cap + cost cap, đổi mọi lỗi (timeout, unauthorized, malformed) thành `EvidenceItem` `status: "missing"` hoặc `"error"` |
 | `bot/lib/investigate/branches/{lark,meegle,prd,source,log}.ts` | Adapter, mỗi file một nguồn. `log` ban đầu chỉ đọc log/URL có sẵn trong thread |
 | `bot/lib/investigate/coordinator.ts` | Chạy tuần tự, `claimInvestigation`, `saveEvidence` + `attachEvidence` sau mỗi nhánh, `transition` cuối. Resume được từ `listResumable` |
@@ -70,7 +70,7 @@ Nhánh chạy tuần tự (plan §8). Fan-out song song để sau khi replay tes
 2. `branch.ts` + test: timeout, unauthorized, malformed output đều ra evidence `missing`/`error`.
 3. `plan.ts` thuần + bảng test chọn nhánh.
 4. Adapter `lark` (đọc snapshot đã lưu, không gọi mạng) và `prd`/`meegle` (Meegle optional, lỗi token = `missing`).
-5. Adapter `source` qua `trace-repo`/GitNexus, chỉ khi một repo và graph sẵn sàng; thiếu thì `missing`, không tự reindex.
+5. Adapter `source` đọc stack frame và đường dẫn trong thread, tìm bằng `git ls-files` trong repo của project; thiếu thì `missing`.
 6. `coordinator.ts` + test resume, một nhánh lỗi không xóa nhánh khác, replay cùng input ra cùng kết quả host-layer.
 7. Test chặn external write.
 8. Nối sau cờ `INCIDENT_INVESTIGATE`, chạy `--once` qua `terminal-gate` trên group thử.

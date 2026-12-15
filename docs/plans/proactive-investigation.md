@@ -50,7 +50,7 @@ Các ràng buộc đã chốt:
 | Lark chat polling, cursor, retry | `bot/lib/relay-runner.ts` |
 | Message routing | `classify` + `bot/skills/intake.md` |
 | Project resolution | `projects` |
-| Source evidence | `trace-repo` + GitNexus |
+| Source evidence | `trace-repo` (theo đường dẫn màn hình) |
 | PRD evidence | `prd-table` + `prd-digest` |
 | Bug analysis | `find-bug`, `check-bug` |
 | Output evaluation | `judge` |
@@ -263,7 +263,7 @@ Coordinator chỉ chọn branch có lý do từ dữ liệu hiện tại:
 
 1. Lark root/thread context.
 2. Meegle/PRD evidence khi có reference hoặc project mapping.
-3. Source evidence khi resolve đúng một repository và graph sẵn sàng.
+3. Source evidence khi resolve đúng một repository có checkout trên máy.
 4. Log evidence chỉ khi có log data/URL, hoặc sau khi có approved read-only Grafana connector.
 
 Mỗi branch có status, timeout, retry cap và cost cap riêng. First cut chạy tuần tự để dễ debug. Parallel fan-out chỉ làm sau khi contract và replay tests ổn định.
@@ -331,7 +331,7 @@ Autonomous code change, push, PR, deploy và production write vẫn ngoài scope
 | Contract | Schema version compatibility và invalid transition |
 | Agent eval | Classification, synthesis, judge, refusal và unsupported-claim handling |
 | Replay | Cùng event/state tạo cùng host-layer result |
-| Failure injection | Lark/Meegle/GitNexus timeout, unauthorized và malformed output |
+| Failure injection | Lark/Meegle timeout, unauthorized và malformed output |
 | Repeated eval | Đo model stability qua nhiều lượt chạy |
 | Shadow cases | Đo usefulness trên dữ liệu thật của owner |
 

@@ -18,8 +18,6 @@ const inputSchema = z.object({
 type ProjectRecord = ScannedProject & {
   indexedFrom: string;
   indexedAt: string;
-  graph: string[];
-  graphNote: string;
 };
 
 type ProjectsResult = {
@@ -31,13 +29,12 @@ type ProjectsResult = {
   projects: ProjectRecord[];
   mention?: string;
   match?: "one" | "many" | "none";
-  gitnexus?: string;
   error?: string;
 };
 
 export default defineTool({
   description:
-    "Nhận diện checkout git trên máy đang chạy agent. index nhận đường dẫn tuyệt đối hoặc file://, đi các folder con, dừng tại folder có .git, và lưu tên, path, areas, remote. keywords lúc nhận diện chỉ là tên repo. Cụm chức năng đến từ nút Index trên bản đồ, sau GitNexus analyze. list trả mọi dự án đã lưu. resolve nhận mention, kể cả dạng @tên, và chỉ trả dự án khớp tên, id, keyword, hoặc nhãn graph. match one là dùng path đó. match many là hỏi lại. Không đọc nội dung source và không chạy analyze. Không sửa file trong repo.",
+    "Nhận diện checkout git trên máy đang chạy agent. index nhận đường dẫn tuyệt đối hoặc file://, đi các folder con, dừng tại folder có .git, và lưu tên, path, areas, remote. keywords lúc nhận diện chỉ là tên repo. list trả mọi dự án đã lưu. resolve nhận mention, kể cả dạng @tên, và chỉ trả dự án khớp tên, id hoặc keyword. match one là dùng path đó. match many là hỏi lại. Không đọc nội dung source Không sửa file trong repo.",
   inputSchema,
   effect: (input) => (input.action === "index" ? "idempotent" : "read"),
   async execute(input, ctx): Promise<ProjectsResult> {
@@ -56,7 +53,7 @@ export default defineTool({
         folders: [],
         mention,
         match,
-        projects: match === "one" ? matched : matched.map((project) => ({ ...project, keywords: [], graph: [] })),
+        projects: match === "one" ? matched : matched.map((project) => ({ ...project, keywords: [] })),
       };
     }
 
@@ -99,8 +96,6 @@ export default defineTool({
       ...project,
       indexedFrom: root,
       indexedAt,
-      graph: [],
-      graphNote: "",
     }));
 
     const loaded = await loadCatalog(ctx.host.kv);
@@ -151,8 +146,7 @@ function resolveMention(projects: readonly ProjectRecord[], mention: string): Pr
   if (byName.length > 0) return byName;
   return projects.filter(
     (project) =>
-      project.keywords.some((keyword) => foldMention(keyword) === token) ||
-      project.graph.some((label) => foldMention(label) === token),
+      project.keywords.some((keyword) => foldMention(keyword) === token),
   );
 }
 
@@ -205,8 +199,6 @@ function parseRecord(value: unknown): ProjectRecord | undefined {
   const indexedAt = field(value, "indexedAt");
   const areasValue = Reflect.get(value, "areas");
   const keywords = keywordList(Reflect.get(value, "keywords"));
-  const graph = keywordList(Reflect.get(value, "graph"));
-  const graphNote = field(value, "graphNote") ?? "";
   if (
     id === undefined ||
     name === undefined ||
@@ -217,8 +209,7 @@ function parseRecord(value: unknown): ProjectRecord | undefined {
     indexedAt === undefined ||
     !Array.isArray(areasValue) ||
     areasValue.some((area) => typeof area !== "string") ||
-    keywords === undefined ||
-    graph === undefined
+    keywords === undefined
   ) {
     return undefined;
   }
@@ -232,8 +223,6 @@ function parseRecord(value: unknown): ProjectRecord | undefined {
     indexedFrom,
     indexedAt,
     keywords,
-    graph,
-    graphNote,
   };
 }
 
@@ -277,8 +266,6 @@ function mergeRecord(previous: ProjectRecord, next: ProjectRecord): ProjectRecor
     remote: next.remote !== "" ? next.remote : previous.remote,
     areas: keepAreas ? next.areas : previous.areas,
     keywords: next.keywords.length >= previous.keywords.length ? next.keywords : previous.keywords,
-    graph: next.graphNote !== "" ? next.graph : previous.graph,
-    graphNote: next.graphNote !== "" ? next.graphNote : previous.graphNote,
     relativePath: keepAreas ? next.relativePath : previous.relativePath,
     indexedFrom: keepAreas ? next.indexedFrom : previous.indexedFrom,
   };

@@ -106,11 +106,6 @@ export const ROOM_GATES: RoomGate[] = [
     agents: ["tuner"],
     note: "Ghi file plan. Không sửa prompt.",
   },
-  {
-    tool: "reindex-repo",
-    agents: ["coding", "check-bug"],
-    note: "Hỏi trước khi index lại GitNexus",
-  },
 ];
 
 const ROUTE_SET = new Set<string>(ROOM_ROUTE_IDS);
