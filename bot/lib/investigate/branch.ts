@@ -1,4 +1,5 @@
 import { z } from "zod/v4";
+import { redactSecrets } from "./redact";
 import type { EvidenceItem, Incident, IncomingMessage } from "../contracts";
 
 /**
@@ -114,6 +115,7 @@ export async function runBranch(input: RunBranchInput): Promise<EvidenceItem[]> 
     evidenceId: evidenceId(incident.incidentId, incident.investigationVersion, branch.id, index),
     retrievedAt: input.now().toISOString(),
     ...fields,
+    excerpt: redactSecrets(fields.excerpt),
   });
 
   let last: { status: "missing" | "error"; reason: string } = { status: "error", reason: "branch did not run" };

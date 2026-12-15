@@ -218,3 +218,41 @@ test("meegle branch: a work item that does not exist is missing evidence and is 
   assert.match(item.excerpt, /^not found/);
   assert.equal(gone.calls.length, 1);
 });
+
+import { summarizeBrief } from "./branches/meegle";
+import { redactSecrets, stripRich } from "./redact";
+
+const BRIEF = JSON.stringify({
+  work_item_attribute: {
+    work_item_id: "42", work_item_name: "[STAGE] Auto-detect fails", work_item_type: { name: "Bugs" }, work_item_status: { name: "CLOSED" },
+    owned_project: { name: "CS" }, create_time: "2026-10-16T11:03:38Z", update_time: "2026-12-14T18:48:58Z",
+    role_members: [{ name: "Developer", members: [{ name: "Jenny He", email: "jenny@example.org" }] }],
+  },
+  work_item_fields: [
+    { key: "priority", value: { label: "P0" } },
+    { key: "description", value: "**Pre-condition:**\n<table><tr><td>acct1</td><td>Hunter2-secret</td></tr></table>\nPassword: Hunter3\n**Link**: [open](https://stage.example.com/a/VERYLONGACCESSTOKEN123)\n![](https://files.example.com/x?sig=abc)\n**Current Result:** uses General setting instead of detecting language" },
+  ],
+}) + "\nlog_id: 123";
+
+test("meegle summary keeps the facts and drops credentials, tables, images and link paths", () => {
+  const out = summarizeBrief(BRIEF);
+  assert.match(out, /#42 \[STAGE\] Auto-detect fails/);
+  assert.match(out, /status: CLOSED; priority: P0/);
+  assert.match(out, /Developer: Jenny He/);
+  assert.match(out, /uses General setting instead of detecting language/);
+  for (const leak of ["Hunter2", "Hunter3", "VERYLONGACCESSTOKEN", "sig=abc", "jenny@example.org"]) assert.doesNotMatch(out, new RegExp(leak), leak);
+  assert.match(out, /\[link: stage\.example\.com\]/);
+});
+
+test("redactSecrets and stripRich work on plain thread text too", () => {
+  assert.equal(redactSecrets("ok\npassword: abc\nmật khẩu = x\nfine"), "ok\n[redacted: line looks like a credential]\n[redacted: line looks like a credential]\nfine");
+  assert.equal(stripRich("see https://a.io/secret/path?x=1 now"), "see [link: a.io] now");
+});
+
+test("every branch's evidence is redacted before it is stored", async () => {
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const incident = await incidentFor(store, msg("om_1", "x"));
+  const [item] = await runBranch({ branch: larkBranch, incident, messages: [msg("om_1", "login ok\nPassword: Hunter9\nthen crash")], now: NOW });
+  assert.doesNotMatch(item.excerpt, /Hunter9/);
+  assert.match(item.excerpt, /then crash|redacted/);
+});
