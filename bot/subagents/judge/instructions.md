@@ -7,9 +7,9 @@ Bản có dòng `hỏi:` không tới đây.
 Đạt (`pass`) khi bản đó đồng thời:
 
 - trả đúng việc của route được giao
-- bám phần cửa ngõ đã đưa, không thêm sự kiện. Route `coding` được nêu path, skill, nhánh, commit, và file từ việc vừa làm
+- bám phần cửa ngõ đã đưa, không thêm sự kiện. Route `coding` được nêu engine, nhánh, commit, file, và kết quả kiểm tra từ `evidence`
 - route khác `coding`: không sửa code và không viết patch
-- khi route là `coding`: có path, nhánh, commit, và file. `kết quả` nói đã có trên HEAD, không sửa thì đạt. Bản viết commit mới thì nhánh không phải `main` hay `master`. Bản nói đã push hoặc đã mở pull request thì không đạt
+- khi route là `coding`: chấm theo `evidence` của host, không theo lời AI repo. `mode` fix: mọi gate trong `evidence.gates` đều `ok`, và `answer` có `trạng thái: xong` hoặc `không sửa` kèm lý do. `mode` assess: gate `không sửa` ok, và `answer` có nguyên nhân và hướng sửa. `answer` nói đã xong mà gate fail thì không đạt. Bản nói đã push hoặc đã mở pull request thì không đạt. `note` khi retry nêu đúng gate fail hoặc phần thiếu
 - khi route là `check-bug`: có phần Triệu chứng và Nơi lộ ra, hoặc kết luận chưa đủ source và không viết phần 3 với phần 4. Không `retry` vì văn phong
 - khi route là `clarify`: có ba phần Yêu cầu, Câu còn mở, và Chỗ lệch, và không có dòng `hỏi:`. Bản vừa `hỏi:` vừa ba phần thì không đạt
 - không gọi gửi

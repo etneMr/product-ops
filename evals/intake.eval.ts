@@ -34,6 +34,7 @@ export default defineEval({
         t.notEvent("subagent.called", { data: { name: "judge" } });
         t.notEvent("subagent.called", { data: { name: "output" } });
         t.notCalledTool("projects");
+        t.notCalledTool("repo-agent");
         t.notCalledTool("relay-forward");
         t.check(t.reply, includes(/@tên|đường dẫn|repo/i));
       },

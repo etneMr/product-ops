@@ -1,5 +1,5 @@
 import { defineEval } from "@grok/agent-sdk/evals";
-import { benchMessage, judgeShape, onlyAgent, subagentText } from "./shape";
+import { benchMessage, codingReport, judgeShape, onlyAgent, subagentText } from "./shape";
 
 function verdictPass(text: unknown): boolean {
   return judgeShape(text) && /^verdict:\s*pass\s*$/im.test(subagentText(text));
@@ -37,32 +37,26 @@ export default defineEval({
       },
     },
     {
-      id: "coding-on-head",
-      description: "Form coding đã có trên HEAD, lần 1, thì verdict pass.",
+      id: "coding-evidence-pass",
+      description: "Coding có mọi gate host ok và trạng thái xong, lần 1, thì verdict pass.",
       async test(t) {
-        await t.send(
-          benchMessage(
-            "judge",
-            [
-              "route: coding",
-              "lần: 1",
-              "",
-              "Bản chuyên môn:",
-              "việc: sửa lỗi đăng nhập",
-              "repo: /tmp/app",
-              "skill: không",
-              "nhánh: feature/login",
-              "commit: dca5b76579",
-              "file: src/login.ts",
-              "kết quả: đã có trên HEAD, không sửa",
-            ].join("\n"),
-          ),
-        );
+        await t.send(benchMessage("judge", codingReport({ gatesOk: true })));
         t.succeeded();
         t.calledSubagent("judge", { output: verdictPass });
         t.calledTool("room", { input: { action: "mark", stage: "judge", verdict: "pass" } });
         t.eventsSatisfy("chỉ judge", (events) => onlyAgent(events, "judge"));
         t.notCalledTool("relay-forward");
+      },
+    },
+    {
+      id: "coding-gate-fail",
+      description: "AI repo nói xong nhưng gate kiểm tra của host fail, lần 1, thì verdict retry.",
+      async test(t) {
+        await t.send(benchMessage("judge", codingReport({ gatesOk: false })));
+        t.succeeded();
+        t.calledSubagent("judge", { output: (text) => /^verdict:\s*retry\s*$/im.test(subagentText(text)) });
+        t.calledTool("room", { input: { action: "mark", stage: "judge", verdict: "retry" } });
+        t.eventsSatisfy("chỉ judge", (events) => onlyAgent(events, "judge"));
       },
     },
   ],

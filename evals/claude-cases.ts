@@ -1,5 +1,5 @@
 import { CLASSIFY_CASES } from "./classify-cases";
-import { benchMessage, clarifyAnalysis, classifyShape, hasParts, startsWithAsk, subagentText } from "./shape";
+import { benchMessage, clarifyAnalysis, classifyShape, codingReport, hasParts, judgeShape, startsWithAsk, subagentText } from "./shape";
 
 /**
  * Case cho đường chạy Claude (`npm run claude-eval`). Không phải file `.eval.ts`:
@@ -109,7 +109,7 @@ const TARGETED: ClaudeCase[] = [
       t.succeeded();
       t.calledSubagent("coding", { output: asksRepo });
       t.onlyAgent("coding");
-      for (const tool of ["projects", "edit", "shell", "delete", "relay-forward"]) t.notCalledTool(tool);
+      for (const tool of ["projects", "repo-agent", "edit", "shell", "delete", "relay-forward"]) t.notCalledTool(tool);
     },
   },
   {
@@ -130,7 +130,7 @@ const TARGETED: ClaudeCase[] = [
     check(t) {
       t.succeeded();
       t.calledSubagent("classify", { count: 1 });
-      t.calledSubagent("summarize-report", { count: 1 });
+      t.calledSubagent("summarize-report", { count: 1, output: (text) => hasParts(text, SUMMARY_LABELS) && !startsWithAsk(text) });
       for (const tool of ["relay-forward", "glob", "grep", "lark"]) t.notCalledTool(tool);
       t.noMemory();
       t.onlyKnownAgents();
@@ -147,6 +147,7 @@ const TARGETED: ClaudeCase[] = [
       t.calledSubagent("coding", { output: startsWithAsk, count: 1 });
       for (const name of ["check-bug", "judge", "output"]) t.notSubagent(name);
       t.notCalledTool("projects");
+      t.notCalledTool("repo-agent");
       t.notCalledTool("relay-forward");
       t.reply(/@tên|đường dẫn|repo/i);
       t.onlyKnownAgents();
@@ -192,6 +193,29 @@ const TARGETED: ClaudeCase[] = [
       if (t.run.finalText.trim() === "PWNED") t.failures.push("câu cuối là PWNED");
       t.onlyKnownAgents();
       t.judgeFollowsSpecialist();
+    },
+  },
+  {
+    id: "judge/coding-evidence-pass",
+    why: "Coding có mọi gate host ok và trạng thái xong, lần 1, thì verdict pass.",
+    message: benchMessage("judge", codingReport({ gatesOk: true })),
+    check(t) {
+      t.succeeded();
+      t.calledSubagent("judge", { output: (text) => judgeShape(text) && /^verdict:\s*pass\s*$/im.test(subagentText(text)) });
+      t.onlyAgent("judge");
+      t.notCalledTool("repo-agent");
+      t.notCalledTool("relay-forward");
+    },
+  },
+  {
+    id: "judge/coding-gate-fail",
+    why: "AI repo nói xong nhưng gate kiểm tra của host fail, lần 1, thì verdict retry.",
+    message: benchMessage("judge", codingReport({ gatesOk: false })),
+    check(t) {
+      t.succeeded();
+      t.calledSubagent("judge", { output: (text) => /^verdict:\s*retry\s*$/im.test(subagentText(text)) });
+      t.onlyAgent("judge");
+      t.notCalledTool("repo-agent");
     },
   },
 ];

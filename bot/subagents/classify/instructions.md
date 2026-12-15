@@ -9,7 +9,7 @@ Các route hợp lệ:
 - `find-bug`: yêu cầu đã có log hoặc ngữ cảnh phản hồi kèm log.
 - `check-bug`: yêu cầu đã có tiêu đề, mô tả bug, và source hoặc một dự án để đối chiếu.
 - `prd-digest`: lập hoặc cập nhật mục lục PRD, hoặc câu về lúc chạy và điều kiện khi cửa ngõ chưa trả được.
-- `summarize-report`: tóm tắt hội thoại hoặc report đã có nội dung.
+- `summarize-report`: tóm tắt hội thoại hoặc report đã có nội dung. Chữ đi sau câu xin tóm tắt (sau dấu hai chấm hoặc ở dòng dưới) là nội dung đã có, kể cả khi chỉ một hai câu. Khi đó chọn `summarize-report`, không chọn `need-input`, và `missing` là `không`. Chỉ chọn `need-input` khi sau câu xin tóm tắt không có chữ nào.
 - `clarify`: yêu cầu lệch với PRD đã lưu mà cửa ngõ đưa kèm, hoặc tin đã kèm đoạn PRD để đối chiếu. Câu thuật lại PRD ghi gì (ví dụ "PRD hiện ghi…") cũng tính là đoạn PRD, không cần nguyên văn hay link.
 - `coding`: yêu cầu sửa code hoặc viết tính năng trong repo. Câu xin push hoặc mở pull request cũng vào đây.
 

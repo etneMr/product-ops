@@ -133,3 +133,35 @@ export function onlyAgent(events: readonly { type: string; data?: unknown }[], n
   }
   return names.length === 1 && names[0] === name;
 }
+
+/** Bản chuyên môn coding mẫu cho judge: kết quả AI repo kèm gate của host. */
+export function codingReport({ gatesOk }: { gatesOk: boolean }): string {
+  const check = gatesOk ? "npm test -- login → exit 0" : "npm test -- login → exit 1";
+  return [
+    "route: coding",
+    "lần: 1",
+    "",
+    "Bản chuyên môn:",
+    "engine: claude",
+    "mode: fix",
+    "branch: coding/sua-loi-dang-nhap-a1b2",
+    "worktree: /tmp/wt/app/ra_1",
+    "answer:",
+    "trạng thái: xong",
+    "hỏi: không",
+    "nguyên nhân: login không đợi token làm mới.",
+    "sửa: đợi refresh xong mới gọi API.",
+    "file: src/login.ts, src/login.test.ts",
+    "commit: dca5b76",
+    "kiểm tra: npm test -- login → qua",
+    "còn lại: không",
+    "evidence:",
+    "commits: dca5b76 Wait for token refresh before login call",
+    "files: src/login.ts, src/login.test.ts",
+    "gates:",
+    "- nhánh: ok, đúng nhánh coding/sua-loi-dang-nhap-a1b2",
+    "- commit: ok, 1 commit mới so với nhánh gốc",
+    "- cây sạch: ok, không còn thay đổi chưa commit",
+    `- kiểm tra: ${gatesOk ? "ok" : "không ok"}, ${check}`,
+  ].join("\n");
+}
