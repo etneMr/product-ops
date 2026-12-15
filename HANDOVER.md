@@ -221,6 +221,28 @@ Gate Phase 0:
 
 Private Lark delivery vẫn ngoài phạm vi cho đến khi owner xác nhận tin test và nơi nhận. Phase 1 có thể bắt đầu từ baseline `2c33d3a`; dùng `sonnet` cho cửa ngõ và các agent điều tra (`scripts/claude-runtime.json`).
 
+## 6b. Phase 1: Contracts và durable state — code xong 2026-12-15
+
+Chỉ là lớp host, chưa nối vào listener hay room. Không thêm npm dep (dùng `zod/v4` và `@grok/agent-sdk/kv` sẵn có).
+
+| File | Nội dung |
+| --- | --- |
+| `bot/lib/contracts.ts` | Zod schema có `schemaVersion: 1` cho `IncomingMessage`, `ConversationRef`, `ThreadSnapshot`, `BugSignal`, `Incident`, `IncidentTransition`, `EvidenceItem`, `InvestigationResult`, `PersonalReport`, `KnowledgeProposal`. `parseContract` từ chối version lạ. |
+| `bot/lib/incident-state.ts` | Bảng transition theo plan §5, `applyTransition` thuần, bắt buộc `expectedVersion`, retry cap 3, mỗi transition ghi actor/thời điểm/lý do/input/output. |
+| `bot/lib/idempotency.ts` | Khóa conversation (`thread:chat:thread`, `msg:chat:message`), khóa ingestion theo revision, khóa delivery theo incident + report version + người nhận, incident id ổn định. |
+| `bot/lib/incident-store.ts` | Lưu trên `host.kv` dưới `ops/`: event, message, alias, conversation→incident, incident, evidence bất biến, report version, delivery claim. Proposal tri thức nằm riêng ở `knowledge/proposed/`. Dùng CAS khi backend có, nếu không thì khóa theo key trong process. Lease cho investigation để restart biết việc nào cần chạy tiếp. |
+| `bot/lib/incident-store.test.ts` | 10 test cho gate Phase 1, chạy trên cả kv có CAS và kv thường. |
+
+Gate Phase 1:
+
+- Replay cùng event không tạo incident/report/delivery trùng: đạt (`replaying the same events…`).
+- Restart resume đúng investigation chưa kết thúc: đạt; `needs_input` chờ owner, lease còn hạn của process khác thì không lấy (`restart resumes…`).
+- Invalid transition và stale-version write bị từ chối: đạt, kể cả hai writer cùng version.
+
+Xác minh 2026-12-15: `npm run check` pass, `npm test` 41/41, `agent-sdk validate` pass (warning thiếu `MEEGLE_MCP_TOKEN` như cũ). Không chạy model eval vì không đổi prompt hay route.
+
+Chưa làm, thuộc Phase 2: gọi `ingest`/`openIncident` từ `relay-runner.ts`, gọi `listResumable` khi khởi động, dùng `claimDelivery` trong `relay-forward`.
+
 ## 7. Việc còn mở trước Phase 2
 
 Không chặn Phase 0, nhưng cần trước khi chạy Lark detection thật:

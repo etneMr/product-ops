@@ -164,6 +164,8 @@ Mỗi transition lưu actor, timestamp, previous/new state, reason, input IDs v�
 
 Mục tiêu: dừng, restart và replay mà không mất nghĩa của workflow.
 
+> Trạng thái 2026-12-15: code và test xong, gate đạt bằng unit test; chưa nối vào runtime. Xem `HANDOVER.md` mục 6b.
+
 Công việc:
 
 1. Thêm versioned Zod schemas cho mọi contract.
