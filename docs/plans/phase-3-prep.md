@@ -1,5 +1,7 @@
 # Phase 3 — Chuẩn bị: Read-only investigation coordinator
 
+> **Phase 3 đã đóng 2026-12-15.** File này giữ lại như lịch sử thiết kế; kết quả và phần mang sang Phase 4 nằm ở `HANDOVER.md` mục 6d.
+
 > Soạn 2026-12-15, trên nhánh `phase-0-baseline` (HEAD `c178e5b`, working tree còn thay đổi chưa commit).
 > Phần thiết kế gốc: [proactive-investigation.md §8](proactive-investigation.md). File này chỉ ghi điều kiện vào, nợ Phase 2, thiết kế cụ thể và thứ tự làm.
 

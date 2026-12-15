@@ -294,7 +294,19 @@ Chưa làm:
 - Tinh chỉnh từ khóa và ngưỡng từ mẫu thật (mục 7).
 - Chạy thật trên group đã chọn.
 
-## 6d. Phase 3: lõi coordinator xong bằng fixture (2026-12-15), chưa nối vào listener
+## 6d. Phase 3: Read-only investigation coordinator — đã đóng 2026-12-15
+
+**Đã đóng** theo quyết định của owner. Gate (plan §8) đạt bằng fixture và một lần chạy thật trên Group test:
+
+- Timeout/unauthorized/not found/output sai dạng thành evidence `missing`/`error`, không thành kết luận bug: đạt (golden `fail-01`…`fail-12`, Meegle thật trả `WorkItemNotFound` ra `missing`).
+- Một nhánh lỗi không xóa evidence của nhánh khác: đạt (`fail-09`, `fail-10`).
+- Không nhánh nào ghi ra ngoài: đạt. Adapter chỉ nhận context và signal; Meegle chỉ gọi được `get_workitem_brief` (reader từ chối tool khác trong code); không gửi Lark.
+- Resume sau crash bỏ qua nhánh đã có evidence: đạt (`resume-01`, `resume-02`).
+- Xác minh cuối: `npm run check` pass, `npm test` 133/133, `agent-sdk validate` pass, eval Claude 28/28 (1 lượt, sau khi gỡ GitNexus). Commit đóng: xem `git log` nhánh `phase-0-baseline`.
+- Đo trên dữ liệu thật: triage 1 lượt haiku mỗi batch (~5 giây, ~0,0004 USD), coordinator 0 lượt model, 0,3–0,8 giây.
+
+**Mang sang Phase 4/5 (chưa làm):** coordinator chưa đối chiếu evidence có liên quan hay không (ví dụ ticket CLOSED được thread nhắc tới); nhánh `source` chưa tạo được evidence khi thread không có stack/đường dẫn; nhánh `prd` ánh xạ theo keyword, chưa theo project; chất lượng mới thấy trên 2 batch thật nên cần shadow mode; data policy (§7 mục 6) vẫn mở; `relay-forward` chưa dùng `claimDelivery`; chưa có đường gửi report cho owner.
+
 
 Owner đã chốt: coordinator là code host, timeout 120s/nhánh retry 1, nhánh log chỉ đọc log trong thread.
 

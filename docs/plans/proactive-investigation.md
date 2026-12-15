@@ -259,6 +259,8 @@ Gate:
 
 ## 8. Phase 3 — Read-only investigation coordinator
 
+> Trạng thái 2026-12-15: **đã đóng**. Gate đạt bằng fixture (29 case) và một lần chạy thật; xem `HANDOVER.md` mục 6d. Thiết kế chi tiết: [phase-3-prep.md](phase-3-prep.md).
+
 Coordinator chỉ chọn branch có lý do từ dữ liệu hiện tại:
 
 1. Lark root/thread context.
