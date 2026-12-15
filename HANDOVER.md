@@ -281,9 +281,16 @@ Sửa detector theo review `docs/reviews/phase-2-developer-room-simulation.md` (
 - `phase2-developer-room.test.ts` assert theo `expected`. Thêm `detection-golden.test.ts` + `fixtures/detection-golden.json` (51 case, gate cứng cho critical và không mở incident cho non-bug). `npm test` 63/63.
 - Golden set là fixture tự soạn nên chỉ là sàn hồi quy; cần mẫu thật đã redact.
 
+Triage và dispatch (2026-12-15, sau retest `docs/reviews/phase-2-retest-2026-12-15.md`):
+
+- `bot/lib/triage.ts` + `triage-brief.md`: host gọi model plan một lần cho batch `classify`, kiểm JSON bằng schema, bỏ project ngoài danh sách, ghi `BugSignal` một lần. `non_bug` không mở phiên room. Model không được hạ tin có bằng chứng lỗi cứng thành non-bug.
+- `bot/lib/batch-dispatch.ts`: nhận batch, triage, mở incident, gửi phiên. Batch có `pending → dispatching → dispatched | done | failed`, tối đa 3 lần, at-least-once cho phiên; trần 8 batch mỗi lần poll.
+- `npm run cases:triage` chạy bộ golden qua model thật (gói Claude). Lần chạy đầu: 53/54, critical 9/9; xem báo cáo retest.
+- Không có model cấu hình thì batch `classify` đi thẳng vào room như trước, không mở incident.
+
 Chưa làm:
 
-- Đổi kết quả `classify` (văn bản) sang `BugSignal` có cấu trúc để gọi `applyClassification`; hiện phiên batch đi vào room như tin listener cũ.
+- Một chu kỳ trên group thử có thread và reply (chủ sở hữu chạy); chạy lặp triage; mẫu thật đã redact.
 - Tinh chỉnh từ khóa và ngưỡng từ mẫu thật (mục 7).
 - Chạy thật trên group đã chọn.
 

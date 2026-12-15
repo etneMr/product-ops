@@ -169,7 +169,7 @@ export async function processChatPoll(input: ChatPollInput): Promise<ChatPollRes
     const key = batchKey(conversationKey, keys);
     const existing = await store.getBatch(key);
     if (existing) {
-      if (existing.status !== "done") batches.push(existing);
+      if (existing.status === "pending" || existing.status === "dispatching") batches.push(existing);
       continue;
     }
     const incidentId = items.at(-1)?.incidentId;
@@ -194,7 +194,7 @@ export async function processChatPoll(input: ChatPollInput): Promise<ChatPollRes
       createdAt: stamp,
       updatedAt: stamp,
     });
-    if (batch.status !== "done") batches.push(batch);
+    if (batch.status === "pending" || batch.status === "dispatching") batches.push(batch);
   }
 
   return {

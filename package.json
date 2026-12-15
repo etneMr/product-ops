@@ -19,7 +19,8 @@
     "postinstall": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs",
     "cases:classify": "node scripts/classify-cases.mjs",
     "claude-room": "node scripts/claude-room.mjs",
-    "claude-eval": "node scripts/claude-eval.mjs"
+    "claude-eval": "node scripts/claude-eval.mjs",
+    "cases:triage": "node scripts/triage-cases.mjs"
   },
   "dependencies": {
     "@grok/agent-sdk": "^0.7.6",

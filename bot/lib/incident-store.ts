@@ -8,6 +8,7 @@ import {
   type Incident,
   type IncomingMessage,
   type KnowledgeProposal,
+  MAX_BATCH_ATTEMPTS,
   type PersonalReport,
   type ThreadEntry,
   parseContract,
@@ -224,18 +225,17 @@ export function createIncidentStore(options: IncidentStoreOptions) {
     return raw === undefined ? undefined : parseContract("ConversationBatch", raw);
   }
 
-  /** Status only moves forward: pending -> dispatched -> done. */
-  async function setBatchStatus(key: string, status: "dispatched" | "done", sessionId?: string): Promise<ConversationBatch> {
-    const order = { pending: 0, dispatched: 1, done: 2 } as const;
+  /** Change one batch. `fn` returns undefined to leave it as is. Leaving the open states drops it from the open index. */
+  async function updateBatch(key: string, fn: (b: ConversationBatch) => ConversationBatch | undefined): Promise<ConversationBatch> {
     const next = await update(kv, k.batch(key), (cur) => {
       if (cur === undefined) throw new Error(`unknown batch ${key}`);
       const batch = parseContract("ConversationBatch", cur);
-      const addsSession = status === batch.status && sessionId !== undefined && batch.sessionId === undefined;
-      if (order[status] < order[batch.status] || (order[status] === order[batch.status] && !addsSession)) return { result: batch };
-      const out = parseContract("ConversationBatch", { ...batch, status, ...(sessionId ? { sessionId } : {}), updatedAt: at() });
-      return { write: toJson(out), result: out };
+      const out = fn(batch);
+      if (!out) return { result: batch };
+      const checked = parseContract("ConversationBatch", { ...out, updatedAt: at() });
+      return { write: toJson(checked), result: checked };
     });
-    if (next.status === "done") {
+    if (next.status !== "pending" && next.status !== "dispatching") {
       await update(kv, k.batches(), (cur) => {
         const keys = Array.isArray(cur) ? (cur as string[]) : [];
         return keys.includes(key) ? { write: keys.filter((x) => x !== key), result: undefined } : { result: undefined };
@@ -244,15 +244,67 @@ export function createIncidentStore(options: IncidentStoreOptions) {
     return next;
   }
 
-  /** Batches not finished yet, oldest first. A restart dispatches the pending ones again. */
+  /**
+   * Status only moves forward (pending -> dispatching -> dispatched -> done).
+   * Same status again may add the session id once. `failed` is set by
+   * `releaseBatch`, not here.
+   */
+  async function setBatchStatus(key: string, status: "dispatching" | "dispatched" | "done", sessionId?: string, outcome?: string): Promise<ConversationBatch> {
+    const order = { pending: 0, dispatching: 1, dispatched: 2, done: 3, failed: 3 } as const;
+    return updateBatch(key, (batch) => {
+      const addsSession = status === batch.status && sessionId !== undefined && batch.sessionId === undefined;
+      if (order[status] < order[batch.status] || (order[status] === order[batch.status] && !addsSession)) return undefined;
+      return { ...batch, status, ...(sessionId ? { sessionId } : {}), ...(outcome ? { outcome } : {}) };
+    });
+  }
+
+  /**
+   * Take a batch for dispatch. Only `pending` batches, or `dispatching`
+   * batches held by another boot (a crash mid-dispatch), can be taken.
+   * Taking counts one attempt; past the cap the batch becomes `failed`.
+   */
+  async function claimBatch(key: string): Promise<{ batch: ConversationBatch; claimed: boolean }> {
+    let claimed = false;
+    const batch = await updateBatch(key, (b) => {
+      const stale = b.status === "dispatching" && b.claimedBy !== holder;
+      if (b.status !== "pending" && !stale) return undefined;
+      if (b.attempts >= MAX_BATCH_ATTEMPTS) {
+        return { ...b, status: "failed", lastError: b.lastError ?? `gave up after ${b.attempts} attempts`, claimedBy: undefined };
+      }
+      claimed = true;
+      return { ...b, status: "dispatching", attempts: b.attempts + 1, claimedBy: holder };
+    });
+    return { batch, claimed };
+  }
+
+  /**
+   * Give a claimed batch back after a failed triage or send. It goes to
+   * `pending` for the next poll, or to `failed` when the cap is reached.
+   */
+  async function releaseBatch(key: string, error: string): Promise<ConversationBatch> {
+    return updateBatch(key, (b) => {
+      if (b.status !== "dispatching" || b.claimedBy !== holder) return undefined;
+      const lastError = error.slice(0, 300);
+      return b.attempts >= MAX_BATCH_ATTEMPTS
+        ? { ...b, status: "failed", lastError, claimedBy: undefined }
+        : { ...b, status: "pending", lastError, claimedBy: undefined };
+    });
+  }
+
+  /** Batches still to dispatch (`pending`, or `dispatching` by an older boot), oldest first. */
   async function listOpenBatches(): Promise<ConversationBatch[]> {
     const keys = await kv.get(k.batches());
     const out: ConversationBatch[] = [];
     for (const key of Array.isArray(keys) ? (keys as string[]) : []) {
       const batch = await getBatch(key);
-      if (batch && batch.status !== "done") out.push(batch);
+      if (batch && (batch.status === "pending" || batch.status === "dispatching")) out.push(batch);
     }
     return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.batchKey.localeCompare(b.batchKey));
+  }
+
+  async function getSignal(key: string): Promise<BugSignal | undefined> {
+    const raw = await kv.get(k.signal(key));
+    return raw === undefined ? undefined : parseContract("BugSignal", raw);
   }
 
   /** The classification of one batch, recorded once. A replay returns the first one. */
@@ -497,7 +549,10 @@ export function createIncidentStore(options: IncidentStoreOptions) {
     saveBatch,
     getBatch,
     setBatchStatus,
+    claimBatch,
+    releaseBatch,
     listOpenBatches,
+    getSignal,
     recordSignal,
     getThread,
     updateThread,

@@ -182,7 +182,7 @@ Gate:
 
 ## 7. Phase 2 — Lark thread ingestion, detection và aggregation
 
-> Trạng thái 2026-12-15: code và test bằng fixture xong, sau cờ `LARK_INCIDENT_PIPELINE=1`; chưa chạy với Lark thật. Xem `HANDOVER.md` mục 6c.
+> Trạng thái 2026-12-15: code và test bằng fixture xong, sau cờ `LARK_INCIDENT_PIPELINE=1`; đã có triage host-side và chính sách retry. Chưa có chu kỳ trọn vẹn trên group có thread. Xem `HANDOVER.md` mục 6c.
 
 ### 7.1. Poll chat và thread
 

@@ -240,7 +240,22 @@ export async function requestPlanModel(
   request: string,
   timeoutMs = DEFAULT_PLAN_TIMEOUT_MS,
 ): Promise<string> {
-  const system = agentInstructions(agent);
+  return requestModelWith(agent, config, agentInstructions(agent), request, timeoutMs);
+}
+
+/**
+ * Same transport as `requestPlanModel`, with the system prompt given by the
+ * caller. For host code that is not a subagent (`bot/lib/` steps such as
+ * triage). `label` names the caller in logs and picks the output check.
+ */
+export async function requestModelWith(
+  label: string,
+  config: PlanModelConfig,
+  system: string,
+  request: string,
+  timeoutMs = DEFAULT_PLAN_TIMEOUT_MS,
+): Promise<string> {
+  const agent = label;
   let text: string;
   if (config.provider === "openai-api") {
     text = await requestOpenAi(config, system, request, timeoutMs);

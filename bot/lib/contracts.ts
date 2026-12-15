@@ -233,6 +233,14 @@ export const BATCH_DECISIONS = ["snapshot_only", "classify", "open_incident", "u
  * Messages from one poll that belong to one conversation, processed as a
  * single unit. Persisted before any model work so a crash cannot lose it.
  */
+/**
+ * pending -> dispatching (claimed, work in flight) -> dispatched (session
+ * sent) | done (nothing to send, e.g. non-bug) | failed (retry cap hit).
+ * A failed send or triage goes back from dispatching to pending.
+ */
+export const BATCH_STATUSES = ["pending", "dispatching", "dispatched", "done", "failed"] as const;
+export const MAX_BATCH_ATTEMPTS = 3;
+
 export const ConversationBatch = z.object({
   schemaVersion: version,
   batchKey: id,
@@ -251,7 +259,14 @@ export const ConversationBatch = z.object({
   reason: z.string().min(1),
   material: z.boolean(),
   features: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
-  status: z.enum(["pending", "dispatched", "done"]),
+  status: z.enum(BATCH_STATUSES),
+  /** Claims so far. A batch that fails MAX_BATCH_ATTEMPTS times becomes `failed`, visibly, not silently lost. */
+  attempts: z.number().int().nonnegative().default(0),
+  lastError: z.string().optional(),
+  /** Store holder of the live claim. A `dispatching` batch held by an older boot is claimable again. */
+  claimedBy: id.optional(),
+  /** Why the batch ended: `session`, `non_bug`, `no_triage`... Diagnostic only. */
+  outcome: z.string().optional(),
   sessionId: z.string().optional(),
   createdAt: iso,
   updatedAt: iso,
