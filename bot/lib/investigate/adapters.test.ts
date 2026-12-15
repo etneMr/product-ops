@@ -148,3 +148,63 @@ test("dispatch with investigate: no session is sent, batch done, incident invest
   assert.ok(inc.evidenceIds.some((e) => e.includes(":lark:")));
   assert.equal((await store.listOpenBatches()).length, 0);
 });
+
+import { MEEGLE_READ_TOOL, meegleBranch, type McpReader } from "./branches/meegle";
+import { prdBranch } from "./branches/prd";
+
+function fakeMcp(reply: (tool: string, args?: Record<string, unknown>) => { isError?: boolean; text: string }, names = ["meegle"]) {
+  const calls: { connection: string; tool: string; args?: Record<string, unknown> }[] = [];
+  const mcp: McpReader = {
+    names: () => names,
+    callTool: async (connection, tool, args) => {
+      calls.push({ connection, tool, args });
+      const r = reply(tool, args);
+      return { isError: r.isError, content: [{ type: "text", text: r.text }] };
+    },
+  };
+  return { mcp, calls };
+}
+
+const LINK = "https://project.larksuite.com/onjs37/story/detail/4242";
+
+test("meegle branch reads linked work items with the read tool only", async () => {
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const incident = await incidentFor(store, msg("om_1", "x"));
+  const { mcp, calls } = fakeMcp(() => ({ text: "Bug 4242: checkout hangs. Status: open" }));
+  const messages = [msg("om_1", `xem ${LINK} và ${LINK}`), msg("om_2", `đã xóa ${LINK.replace("4242", "9")}`, { deleted: true })];
+  const [item] = await runBranch({ branch: meegleBranch(mcp), incident, messages, now: NOW });
+  assert.equal(item.status, "success");
+  assert.match(item.excerpt, /checkout hangs/);
+  assert.equal(item.reference, LINK);
+  assert.deepEqual(calls.map((c) => [c.connection, c.tool, c.args]), [["meegle", MEEGLE_READ_TOOL, { url: LINK }]]);
+});
+
+test("meegle branch: no connection is unavailable, unauthorized is missing and not retried, empty is missing", async () => {
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const incident = await incidentFor(store, msg("om_1", "x"));
+  const messages = [msg("om_1", LINK)];
+  const none = fakeMcp(() => ({ text: "" }), []);
+  const [a] = await runBranch({ branch: meegleBranch(none.mcp), incident, messages, now: NOW });
+  assert.match(a.excerpt, /^unavailable/);
+  assert.equal(none.calls.length, 0);
+  const denied = fakeMcp(() => ({ isError: true, text: "401 Unauthorized: invalid token" }));
+  const [b] = await runBranch({ branch: meegleBranch(denied.mcp), incident, messages, now: NOW });
+  assert.equal(b.status, "missing");
+  assert.match(b.excerpt, /^unauthorized/);
+  assert.equal(denied.calls.length, 1);
+  const empty = fakeMcp(() => ({ text: "  " }));
+  const [c] = await runBranch({ branch: meegleBranch(empty.mcp), incident, messages, now: NOW });
+  assert.equal(c.status, "missing");
+});
+
+test("prd branch returns saved rows whose keywords appear in the thread, best match first", async () => {
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const incident = await incidentFor(store, msg("om_1", "x"));
+  const row = (id: string, keywords: string) => ({ id, requirement: `req ${id}`, keywords, source: "doc", status: "saved", link: `https://x/${id}`, excerpt: "" });
+  const branch = prdBranch({ loadRows: async () => [row("R1", "thanh toán, checkout"), row("R2", "nhãn"), row("R3", "checkout")] });
+  const items = await runBranch({ branch, incident, messages: [msg("om_1", "Checkout thanh toan bị treo")], now: NOW });
+  assert.deepEqual(items.map((i) => i.reference), ["https://x/R1", "https://x/R3"]);
+  assert.match(items[0].provenance, /saved text, not re-read/);
+  const none = await runBranch({ branch, incident, messages: [msg("om_1", "không liên quan")], now: NOW });
+  assert.equal(none[0].status, "missing");
+});

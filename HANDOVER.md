@@ -308,11 +308,11 @@ Adapter và nối vào listener (2026-12-15):
 
 - Bật bằng `LARK_INCIDENT_PIPELINE=1 INCIDENT_INVESTIGATE=1` (mặc định tắt). Khi bật, batch có incident được coordinator điều tra thay vì mở phiên room; **không gửi gì cho ai**. Batch không có incident (chưa cấu hình triage) vẫn vào room như cũ. Mỗi lần poll đầu sau khi khởi động, `resumeInvestigations` chạy tối đa 3 incident còn dở (`listResumable`).
 - `branches/lark.ts` (trích thread đã lưu, không mạng), `branches/log.ts` (stack trace/dòng log dán trong thread; link Grafana chỉ trích dẫn, không mở), `branches/source.ts` (lấy file:dòng từ stack frame, `git ls-files` + đọc cửa sổ 20 dòng trong repo catalog, không ghi, chặn thoát khỏi repo; không dùng GitNexus). Đường dẫn trong stack là working tree, không phải bản deploy; provenance ghi rõ.
-- `prd` và `meegle` **chưa có adapter**: kênh listener chỉ có `host.kv` và `send`, không có `host.files` hay `host.mcp`. Coordinator ghi `missing: unavailable`, không tính là lỗi. Muốn có phải đưa handle đó vào kênh hoặc gọi qua một đường khác (cần quyết định).
+- `branches/meegle.ts` đọc link work item trong thread qua `host.mcp` (kết nối `meegle`), **chỉ gọi `get_workitem_brief`** (test khẳng định). Không có kết nối/token thì `missing: unavailable`; unauthorized thì `missing`, không retry. `branches/prd.ts` đọc digest PRD đã lưu từ `host.files`, chọn dòng có keyword xuất hiện trong thread (tối đa 3, tin cậy theo số keyword khớp); chỉ là văn bản đã lưu, không đọc lại tài liệu gốc. Channel `onStart` nhận `host.mcp` và `host.files`; trước đó mình chỉ truyền `host.kv` nên tưởng không dùng được.
 - Adapter vắng mặt giờ là `missing`, không còn `error`. `incident-store` thêm `addIncidentMessages`/`incidentMessages` để coordinator đọc lại tin của incident.
-- Test: `adapters.test.ts` (7 test, gồm một repo git thật tạm). `npm test` 128/128, `npm run check` pass.
+- Test: `adapters.test.ts` (10 test, gồm một repo git thật tạm). `npm test` 131/131, `npm run check` pass.
 
-Chưa làm: adapter `prd` và `meegle`, chạy `--once` trên group thử có thread, `source` qua GitNexus, đo chất lượng evidence trên mẫu thật.
+Chưa làm: chạy `--once` trên group thử có thread, `source` qua GitNexus (`host.mcp` có sẵn), ánh xạ PRD theo project thay vì theo keyword, đo chất lượng evidence trên mẫu thật.
 
 Điều kiện vào, nợ Phase 2, thiết kế coordinator, thứ tự làm và quyết định cần owner nằm ở [docs/plans/phase-3-prep.md](docs/plans/phase-3-prep.md). Baseline lúc soạn: `npm run check` pass, `npm test` 79/79.
 

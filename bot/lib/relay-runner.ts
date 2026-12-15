@@ -5,6 +5,8 @@ import type { ConversationBatch } from "./contracts";
 import { dispatchOpenBatches } from "./batch-dispatch";
 import { createAdapters, gitLocator } from "./investigate/adapters";
 import { investigate } from "./investigate/coordinator";
+import type { McpReader } from "./investigate/branches/meegle";
+import { loadPrdDigest, type PrdFiles } from "./prd-store";
 import { processChatPoll } from "./ingest-pipeline";
 import { createIncidentStore, type IncidentStore } from "./incident-store";
 import { larkBin, redact, withLarkProfile } from "./lark-bin";
@@ -138,6 +140,8 @@ type State = {
   kv?: HostKvApi;
   store?: IncidentStore;
   resumedGeneration?: number;
+  mcp?: McpReader;
+  files?: PrdFiles;
   logger?: (line: string) => void;
   phase: RelayPhase;
   wanted: boolean;
@@ -220,10 +224,12 @@ export function relayRunning(): boolean {
   return state().wanted;
 }
 
-export function bindRelay(args: { send: SendMessageFn; kv: HostKvApi; logger: (line: string) => void }): void {
+export function bindRelay(args: { send: SendMessageFn; kv: HostKvApi; mcp?: McpReader; files?: PrdFiles; logger: (line: string) => void }): void {
   const s = state();
   s.send = args.send;
   s.kv = args.kv;
+  s.mcp = args.mcp;
+  s.files = args.files;
   s.store = createIncidentStore({ kv: args.kv });
   s.logger = args.logger;
   void loadSubscriptions(s).catch(() => undefined);
@@ -448,13 +454,18 @@ async function isGitRepo(dir: string | undefined): Promise<boolean> {
 function investigator(s: State): ((incidentId: string) => Promise<{ state: string }>) | undefined {
   const store = s.store;
   if (!investigationEnabled() || !store) return undefined;
-  const adapters = createAdapters({ source: { repoPath: (p) => catalogRepo(s, p), locate: gitLocator } });
+  const files = s.files;
+  const adapters = createAdapters({
+    source: { repoPath: (p) => catalogRepo(s, p), locate: gitLocator },
+    mcp: s.mcp,
+    prd: files ? { loadRows: async () => (await loadPrdDigest(files)).rows } : undefined,
+  });
   return (incidentId) =>
     investigate(incidentId, {
       store,
       branches: adapters,
       loadMessages: (id) => store.incidentMessages(id),
-      prdMapped: () => false,
+      prdMapped: async () => (files ? (await loadPrdDigest(files)).rows.length > 0 : false),
       sourceReady: async (p) => isGitRepo(await catalogRepo(s, p)),
       log: relayLog,
     });

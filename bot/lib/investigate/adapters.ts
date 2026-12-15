@@ -1,24 +1,30 @@
 import type { Branch, BranchId } from "./branch";
 import { larkBranch } from "./branches/lark";
+import { meegleBranch, type McpReader } from "./branches/meegle";
+import { prdBranch, type PrdDeps } from "./branches/prd";
 import { logBranch } from "./branches/log";
 import { gitLocator, sourceBranch, type SourceDeps } from "./branches/source";
 
 export type AdapterDeps = {
   /** Without it the source branch is not offered and reports missing evidence. */
   source?: SourceDeps;
+  mcp?: McpReader;
+  prd?: PrdDeps;
 };
 
 /**
- * Adapters that work from what the listener process can reach: stored
- * thread messages and a local checkout. PRD and Meegle need host files and
- * MCP handles that the channel does not have; they stay absent and the
- * coordinator records them as unavailable.
+ * Adapters for what the listener can reach: stored thread messages, a local
+ * checkout, the channel's `host.mcp` (Meegle, read tool only) and
+ * `host.files` (saved PRD digest). A source that is not passed stays absent
+ * and the coordinator records it as unavailable.
  */
 export function createAdapters(deps: AdapterDeps): Partial<Record<BranchId, Branch>> {
   return {
     lark: larkBranch,
     log: logBranch,
     ...(deps.source ? { source: sourceBranch(deps.source) } : {}),
+    ...(deps.mcp ? { meegle: meegleBranch(deps.mcp) } : {}),
+    ...(deps.prd ? { prd: prdBranch(deps.prd) } : {}),
   };
 }
 

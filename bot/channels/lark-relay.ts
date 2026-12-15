@@ -103,7 +103,7 @@ export default defineChannel({
     }),
   ],
   onStart({ send, host, logger }) {
-    bindRelay({ send, kv: host.kv, logger });
+    bindRelay({ send, kv: host.kv, mcp: host.mcp, files: host.files, logger });
     if (process.env.LARK_RELAY_LISTEN === "1") startRelay();
   },
   async onStop() {

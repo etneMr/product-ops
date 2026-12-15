@@ -13,7 +13,7 @@ export type PlanInput = {
 
 export type PlannedBranch = { branch: BranchId; reason: string };
 
-const MEEGLE_LINK = /(?:project\.larksuite\.com|meegle\.com)\/[\w-]+\/(?:story|issue|bug|workitem)\/detail\/\d+/i;
+export const MEEGLE_LINK = /(?:project\.larksuite\.com|meegle\.com)\/[\w-]+\/(?:story|issue|bug|workitem)\/detail\/\d+/i;
 const LOG_URL = /https?:\/\/[^\s]*(?:grafana|loki|tempo|kibana|sentry|datadog)[^\s]*/i;
 const STACK_FRAME = /^\s*at\s+[\w.$<>]+\s*\(|^\s*File ".+", line \d+|\bTraceback \(most recent call last\)/m;
 const LOG_LINES = /^\s*\[?\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}[^\n]*\b(?:ERROR|WARN|FATAL|Exception)\b/m;
