@@ -1,0 +1,37 @@
+import type { Incident, IncomingMessage } from "../contracts";
+import type { BranchId } from "./branch";
+
+/** Facts the host knows; none of them comes from a model. */
+export type PlanInput = {
+  incident: Incident;
+  messages: readonly IncomingMessage[];
+  /** The resolved project has a saved PRD mapping. */
+  prdMapped: boolean;
+  /** The resolved project resolves to exactly one repository with a ready graph. */
+  sourceReady: boolean;
+};
+
+export type PlannedBranch = { branch: BranchId; reason: string };
+
+const MEEGLE_LINK = /(?:project\.larksuite\.com|meegle\.com)\/[\w-]+\/(?:story|issue|bug|workitem)\/detail\/\d+/i;
+const LOG_URL = /https?:\/\/[^\s]*(?:grafana|loki|tempo|kibana|sentry|datadog)[^\s]*/i;
+const STACK_FRAME = /^\s*at\s+[\w.$<>]+\s*\(|^\s*File ".+", line \d+|\bTraceback \(most recent call last\)/m;
+const LOG_LINES = /^\s*\[?\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}[^\n]*\b(?:ERROR|WARN|FATAL|Exception)\b/m;
+
+function text(messages: readonly IncomingMessage[]): string {
+  return messages.filter((m) => !m.deleted).map((m) => m.content).join("\n");
+}
+
+/** Pure. Picks branches that the data in hand can justify, in run order. */
+export function planBranches(input: PlanInput): PlannedBranch[] {
+  const body = text(input.messages);
+  const out: PlannedBranch[] = [{ branch: "lark", reason: "thread context is always collected" }];
+  const resolved = input.incident.project.status === "resolved" && input.incident.project.project;
+  if (MEEGLE_LINK.test(body)) out.push({ branch: "meegle", reason: "message links a Meegle work item" });
+  if (resolved && input.prdMapped) out.push({ branch: "prd", reason: `project ${input.incident.project.project} has a PRD mapping` });
+  if (resolved && input.sourceReady) out.push({ branch: "source", reason: `project ${input.incident.project.project} resolves to one repository with a ready graph` });
+  if (LOG_URL.test(body) || STACK_FRAME.test(body) || LOG_LINES.test(body)) {
+    out.push({ branch: "log", reason: "thread contains log lines, a stack trace or a log link" });
+  }
+  return out;
+}

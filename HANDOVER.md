@@ -296,7 +296,13 @@ Chưa làm:
 - Tinh chỉnh từ khóa và ngưỡng từ mẫu thật (mục 7).
 - Chạy thật trên group đã chọn.
 
-## 6d. Phase 3: chuẩn bị (2026-12-15), chưa có code
+## 6d. Phase 3: lõi coordinator xong bằng fixture (2026-12-15), chưa nối vào listener
+
+Owner đã chốt: coordinator là code host, timeout 120s/nhánh retry 1, nhánh log chỉ đọc log trong thread.
+
+Đã có `bot/lib/investigate/`: `branch.ts` (timeout/retry, mọi lỗi thành evidence `missing`/`error`), `plan.ts` (chọn nhánh thuần), `coordinator.ts` (tuần tự, lưu evidence sau mỗi nhánh, resume bỏ qua nhánh đã có evidence, kết thúc `reported` hoặc `needs_input`), `coordinator.test.ts` (7 test). `incident-store` thêm `getEvidence`. `npm test` gồm cả thư mục này: 86/86, `npm run check` pass.
+
+Chưa làm: adapter thật (`lark`, `meegle`, `prd`, `source`, `log`; hiện chỉ có trong test), cờ `INCIDENT_INVESTIGATE` nối vào `batch-dispatch`, `listResumable` khi khởi động, chạy `--once` trên group thử. Lưu ý: mỗi lần vào `investigating` tăng `investigationVersion` nên retry từ `failed_retryable` chạy lại mọi nhánh; chỉ resume sau crash (vẫn `investigating`) mới bỏ qua nhánh đã xong.
 
 Điều kiện vào, nợ Phase 2, thiết kế coordinator, thứ tự làm và quyết định cần owner nằm ở [docs/plans/phase-3-prep.md](docs/plans/phase-3-prep.md). Baseline lúc soạn: `npm run check` pass, `npm test` 79/79.
 

@@ -461,6 +461,11 @@ export function createIncidentStore(options: IncidentStoreOptions) {
     });
   }
 
+  async function getEvidence(evidenceId: string): Promise<EvidenceItem | undefined> {
+    const raw = await kv.get(k.evidence(evidenceId));
+    return raw === undefined ? undefined : parseContract("EvidenceItem", raw);
+  }
+
   async function attachEvidence(id: string, evidenceIds: string[], expectedVersion: number): Promise<Incident> {
     return mutate(id, expectedVersion, (inc) => {
       const merged = [...new Set([...inc.evidenceIds, ...evidenceIds])];
@@ -568,6 +573,7 @@ export function createIncidentStore(options: IncidentStoreOptions) {
     attachConversation,
     listResumable,
     saveEvidence,
+    getEvidence,
     attachEvidence,
     saveReport,
     getReport,
