@@ -12,7 +12,9 @@ import type { ThreadPage } from "./thread-poll";
 import { planTriageModel, type TriageModel } from "./triage";
 
 /** im.message.receive_v1 is bot-only, so the user identity polls the chats instead. */
-export const POLL_INTERVAL_MS = 30 * 60_000;
+const DEFAULT_POLL_MS = 30 * 60_000;
+/** `LARK_RELAY_POLL_MS` shortens the interval for terminal testing; below 10 s is ignored. */
+export const POLL_INTERVAL_MS = Number(process.env.LARK_RELAY_POLL_MS) >= 10_000 ? Number(process.env.LARK_RELAY_POLL_MS) : DEFAULT_POLL_MS;
 const RETRY_DELAYS_MS = [10_000, 30_000, 60_000];
 const PAGE_SIZE = "50";
 const PAGE_LIMIT = "20";

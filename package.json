@@ -18,9 +18,10 @@
     "dev:agent": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs && LARK_RELAY_LISTEN=1 agent-sdk dev --port 3000 --no-playground",
     "postinstall": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs",
     "cases:classify": "node scripts/classify-cases.mjs",
-    "claude-room": "node scripts/claude-room.mjs",
-    "claude-eval": "node scripts/claude-eval.mjs",
-    "cases:triage": "node scripts/triage-cases.mjs"
+    "claude-room": "node scripts/with-env.mjs node scripts/claude-room.mjs",
+    "claude-eval": "node scripts/with-env.mjs node scripts/claude-eval.mjs",
+    "cases:triage": "node scripts/triage-cases.mjs",
+    "listen": "node scripts/with-env.mjs node scripts/phase2-listen.mjs"
   },
   "dependencies": {
     "@grok/agent-sdk": "^0.7.6",
