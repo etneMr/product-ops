@@ -53,12 +53,14 @@ export class BranchUnavailable extends Error {
   }
 }
 
+const NOT_FOUND = /WorkItemNotFound|was not found|not found/i;
 const UNAUTHORIZED = /unauthori[sz]ed|forbidden|\b40[13]\b|invalid token|missing token|token (?:expired|required)|MEEGLE_MCP_TOKEN/i;
 
 export function describeFailure(error: unknown): { status: "missing" | "error"; reason: string } {
   const message = error instanceof Error ? error.message : String(error);
   if (error instanceof BranchUnavailable) return { status: "missing", reason: `unavailable: ${message}` };
   if (error instanceof BranchTimeout) return { status: "missing", reason: `timeout: ${message}` };
+  if (NOT_FOUND.test(message)) return { status: "missing", reason: `not found: ${message}` };
   if (UNAUTHORIZED.test(message)) return { status: "missing", reason: `unauthorized: ${message}` };
   return { status: "error", reason: message };
 }
@@ -144,7 +146,7 @@ export async function runBranch(input: RunBranchInput): Promise<EvidenceItem[]> 
       );
     } catch (error) {
       last = describeFailure(error);
-      if (last.status === "missing" && /^(unauthorized|unavailable)/.test(last.reason)) break; // retry cannot grant access
+      if (last.status === "missing" && /^(unauthorized|unavailable|not found)/.test(last.reason)) break; // retry cannot grant access
     }
   }
   return [make(0, { source: branch.id, excerpt: last.reason, provenance: `${branch.id} branch failure`, freshness: "unknown", status: last.status })];

@@ -208,3 +208,13 @@ test("prd branch returns saved rows whose keywords appear in the thread, best ma
   const none = await runBranch({ branch, incident, messages: [msg("om_1", "không liên quan")], now: NOW });
   assert.equal(none[0].status, "missing");
 });
+
+test("meegle branch: a work item that does not exist is missing evidence and is not retried", async () => {
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const incident = await incidentFor(store, msg("om_1", "x"));
+  const gone = fakeMcp(() => ({ isError: true, text: "error=WorkItemNotFound,message=work item 1 was not found.,retriable=false" }));
+  const [item] = await runBranch({ branch: meegleBranch(gone.mcp), incident, messages: [msg("om_1", LINK)], now: NOW });
+  assert.equal(item.status, "missing");
+  assert.match(item.excerpt, /^not found/);
+  assert.equal(gone.calls.length, 1);
+});

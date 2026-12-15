@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { createFileKv } from "./file-kv";
+import { createMeegleReader } from "./meegle-reader";
 import { bindRelay, refreshDirectory, relayDirectory, relayStatus, startRelay, stopRelay, subscribeChats } from "./relay-runner";
 
 /**
@@ -39,6 +40,7 @@ export async function runGate(options: GateOptions): Promise<number> {
   let n = 0;
   bindRelay({
     kv,
+    mcp: createMeegleReader(process.env.MEEGLE_MCP_TOKEN),
     logger: (line) => console.log(`${new Date().toLocaleTimeString("vi-VN")}  ${line}`),
     send: async (prompt) => {
       n += 1;

@@ -316,6 +316,8 @@ Chạy thật 2026-12-15 trên Group test (`npm run listen -- --chat oc_49e1… 
 
 Bài học: hai tiến trình dùng chung một file state (`--state` mặc định) ghi đè nhau và làm mất đăng ký nhóm, nên chạy lại bị ghi mốc ban đầu lần nữa. `file-kv` giờ giữ file `.lock` theo pid và từ chối khi tiến trình khác còn sống. Evidence `missing` do nhánh không tìm thấy gì giờ có lời giải thích thay vì excerpt rỗng.
 
+Cổng terminal giờ có Meegle thật: `bot/lib/meegle-reader.ts` (MCP client SDK sẵn có, header `X-Mcp-Token` từ `MEEGLE_MCP_TOKEN`, chỉ cho gọi `get_workitem_brief`, tool khác bị từ chối trong code). Kiểm 2026-12-15: token hợp lệ, server trả `WorkItemNotFound` cho work item 1, nhánh meegle ghi `missing: not found` (không retry). Chưa xem được evidence Meegle thật vì thread test chưa có link ticket.
+
 Tạm dừng theo yêu cầu owner: không làm và không chạy GitNexus (kể cả tìm source theo ngữ nghĩa) cho tới khi owner nhắc lại. Nhánh `source` chỉ dùng stack frame/đường dẫn trong thread.
 
 Chưa làm: chạy `--once` trên group thử có thread, ánh xạ PRD theo project thay vì theo keyword, đo chất lượng evidence trên mẫu thật.
