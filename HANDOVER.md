@@ -334,6 +334,31 @@ Chưa làm: chạy `--once` trên group thử có thread, ánh xạ PRD theo pro
 
 Điều kiện vào, nợ Phase 2, thiết kế coordinator, thứ tự làm và quyết định cần owner nằm ở [docs/plans/phase-3-prep.md](docs/plans/phase-3-prep.md). Baseline lúc soạn: `npm run check` pass, `npm test` 79/79.
 
+## 6e. Phase 4: Report, judge và gửi riêng cho owner — đã đóng 2026-12-15
+
+Luồng (`bot/lib/report/`): incident `reported` → `draft.ts` (1 lượt haiku, JSON theo `report-brief.md`, sai dạng thì thử lại 1 lần) → `claim-gate.ts` (code, không model) → `judge` (lượt haiku thứ hai, `judge-brief.md`; `revise` được viết lại đúng 1 lần, `block` hoặc vẫn `revise` thì chặn) → `saveReport` → `deliver.ts`. Không bước nào tự lấy thêm dữ liệu.
+
+- **Claim gate:** mọi fact phải trích evidence có thật với status `success`/`conflict`; evidence `missing`/`error` hay id bịa thì fact bị bỏ và chuyển sang `missing`; confidence bị hạ (tối đa 0.9, 0.3 nếu không có fact nào đỡ được); evidence của project khác, report không còn fact nào, hoặc còn dòng giống credential thì **chặn**.
+- **Gửi:** `REPORT_DELIVER=1` mới gửi, mặc định tắt (report vẫn được viết và lưu). DM bằng `lark-cli im +messages-send --as bot --user-id <open_id>` kèm `--idempotency-key`; gate bằng `claimDelivery(incident, reportVersion, recipient)`, gửi lỗi thì `finishDelivery` failed và chu kỳ sau thử lại. Thiếu `open_id` hợp lệ thì không gửi. Đã gửi thật (xem "Chạy thật" bên dưới).
+- **Chống dồn tin** (`REPORT_MAX_AGE_HOURS` 72, `REPORT_MAX_PER_CYCLE` 3, `REPORT_MAX_PER_DAY` 10): xem `docs/plans/phase-4-prep.md` §8. Chạy một lần mỗi vòng poll, sau khi mọi chat đã dispatch (`bot/lib/report/runtime.ts`, gọi từ `pollOnce`).
+- **needs_input** gửi một tin ngắn hỏi lại, một lần. **Report bị chặn** gửi một tin nêu lý do (không có nội dung report) và không thử lại cho tới khi điều tra lại.
+- **PRD theo project:** nhánh `prd` chỉ lấy dòng PRD có tên project của incident (cùng luật bản đồ atlas, `nameNeedles`); project chưa resolve hoặc không có trong catalog thì `missing`, không đoán theo keyword.
+- Model: `bot/subagents/report/model.dev.local.json` nếu có, không thì dùng cấu hình `classify` (claude-plan haiku).
+- Xác minh: `npm run check` pass, `npm test` 152 test pass (18 test mới trong `report.test.ts`, 1 test PRD theo project), `agent-sdk validate` pass. Chạy haiku thật trên một incident tự dựng (không gửi): report đúng 8 mục, hai fact đều trích evidence, hypothesis 20%, phần thiếu liệt kê rõ.
+
+- **Gán project theo nhóm:** `chat-projects.json` (chat_id → project, kèm `hint` mô tả để triage chọn trong nhóm nhiều project; loader `bot/lib/chat-projects.ts`). Nhóm không có trong file thấy mọi project; tên gõ sai không làm mất project. Một project duy nhất thì triage mặc định chọn nó khi tin là lỗi. Hiện: `oc_22f5…` (Refactor SEV3,4) → `wellytalk-monorepo`; `oc_db01…` (Tech Support, external) → `chat-sdk-iframe-frontend`, `cra-chat-bubble-plugin-frontend`, `cs-frontend`. Group test chưa gán.
+
+**Chạy thật 2026-12-15** (listener 3 nhóm, poll 30 giây, `REPORT_DELIVER=1`, DM bằng bot tới owner): DM thử bằng `lark-cli --as bot` thành công. Hai incident đầu là `needs_input` vì state của listener không có danh mục project (`projects: []`, đã chép từ state Phase 3 sang); owner nhận hai tin hỏi lại, mỗi tin một lần. Sau khi có danh mục: một incident Group test được triage `bug` (0.95), điều tra `reported` (lark success, source missing vì thread không có stack/đường dẫn), viết và gửi report 8 mục thành công; owner đã đọc và đánh giá khá tốt. Chưa quan sát nhóm Tech Support trên tin thật.
+
+**Gate Phase 4:** đạt trên fixture (fact không evidence bị bỏ, evidence missing không thành fact, project mismatch và credential bị chặn, gửi một lần mỗi report version, gửi lỗi thì retry, resume không gửi trùng, trần theo chu kỳ và theo ngày). Chưa đo chất lượng judge trên mẫu thật: việc đó thuộc Phase 5.
+
+**Mang sang Phase 5 / sau:**
+- Pipeline **chưa đọc code hay log để tìm nguyên nhân**: nhánh `source` chỉ chạy khi thread có stack frame hoặc `file:dòng`, nhánh `log` chỉ đọc log dán trong thread. Nhiều thread chỉ có ảnh và lời CS báo bug nên hai nhánh này thường `missing`. "Vùng code liên quan" và "Giả thuyết" là haiku suy từ evidence, chưa được xác minh bằng code.
+- Chưa đọc **ảnh** trong thread (tool `read-image`, subagent `bug-image` có sẵn nhưng chưa nối); chưa tra code theo triệu chứng; chưa có connector log (Grafana/Loki).
+- Nhóm **external** (Tech Support): chưa có quyết định cho phép đưa nội dung thread và ảnh vào report. Data policy §7.6 vẫn mở.
+- Ưu tiên gửi chỉ theo P0 và độ mới, chưa theo confidence triage; crash giữa lúc gửi và `finishDelivery` để lại claim nên không gửi lại (chọn mất tin thay vì gửi trùng); claim gate chỉ kiểm provenance, ý nghĩa dựa vào judge; `relay-forward` vẫn chưa dùng `claimDelivery`; đối chiếu evidence có liên quan (ticket CLOSED được nhắc tới) vẫn chưa làm.
+- Nhóm Group test chưa gán project; cần quan sát chất lượng chọn project của nhóm Tech Support.
+
 ## 7. Việc còn mở trước Phase 2
 
 Không chặn Phase 0, nhưng cần trước khi chạy Lark detection thật:
