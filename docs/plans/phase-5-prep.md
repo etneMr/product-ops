@@ -67,3 +67,64 @@ Ví dụ owner đưa: mask User ID (bug + chờ quyết định sản phẩm, PR
 - Test: 156/156. Thử thật trên một ảnh của nhóm Refactor (case welcome message): tải và đọc được chữ Bengali, menu nổi, vùng bôi đen.
 - **Video/file ghi hình:** cùng nhánh `image`. Tải bằng `--type file` (tối đa 2 video, 80 MB mỗi cái), lấy 6 khung cách đều bằng `scripts/extract-frames.swift` (AVFoundation, biên dịch một lần vào `.agent-serve/bin`, chỉ macOS, không cần ffmpeg), rồi haiku mô tả theo trình tự thời gian. Provenance ghi rõ: không có âm thanh, bỏ lỡ thao tác giữa hai khung. Thử thật trên một video 3 phút: ra được các màn hình, banner "重新接连中", DevTools đếm lỗi 9→30, nhưng thao tác ngắn giữa hai khung không thấy.
 - Chưa làm: ảnh/video trong tin `<forwarded_messages>` chưa kiểm riêng; file `.html` đính kèm (ví dụ `report.html`) chưa đọc.
+
+## 8. Tiến độ (2026-12-15): luồng so sánh candidate
+
+Đã implement (chưa commit):
+
+- **`npm run candidate -- --chat oc_xxx [--list] [--only om_..] [--limit n] [--no-compare] [--all-forwards]`** (`bot/lib/candidate/`):
+  1. `read.ts` đọc group bằng lark-cli (user), `parse.ts` ghép tin forward với reply có `Kết luận:` (trong thread hoặc theo `root_id`), parse 6 dòng, chịu thiếu dấu và dấu `：`.
+  2. `run.ts` **chạy mù**: chỉ tin forward (đã bỏ mọi reply) đi vào pipeline thật (ingest → triage → điều tra → báo cáo) với store tạm; `assertBlind` chặn nếu forward đã chứa kết luận; test khẳng định kết luận không lọt vào đầu vào model nào. Cổng tất định (`decide`) bỏ qua tin không có dấu hiệu lỗi; chạy candidate thì ép đi qua triage và ghi rõ `mode: forced` kèm lý do production sẽ dừng.
+  3. Kết quả ghi ra file **trước** khi đọc kết luận để so. `compare.ts`: repo và mã PRD so tất định; loại, nguyên nhân, hành động do judge chấm 0/1/2; nhánh evidence thiếu so với `Cách tìm`. Lưu ở `.agent-serve/candidate/<stamp>/` (gitignore, có nội dung khách) cộng `history.jsonl`.
+- **Tìm source theo triệu chứng** (`branches/source-search.ts`): khi thread không có stack/đường dẫn, sonnet đọc repo read-only (Read/Grep/Glob) và trả vùng code, hành vi, mức khớp, điều chưa xác minh; host kiểm mọi đường dẫn có thật, cái bịa bị đánh dấu. Repo bổ sung (backend) khai trong `source-repos.json`.
+- **Chọn project từ bằng chứng** (`resolve-project.ts`): thread chỉ có ảnh thì triage không biết project. Sau khi `lark` và `image` chạy, nếu chưa có project, haiku chọn trong danh mục (kèm hint) rồi coordinator chạy tiếp `prd`/`source`. Nhánh `image` và `prd` chạy trước `source`; nhánh nhận evidence đã thu.
+- **Hàng rào gửi** (`bot/lib/outbound-guard.ts`): tool `lark` từ chối mọi `reply` và mọi `send` vào group; `send` chỉ cho DM tới open_id của owner.
+- Test 170/170.
+
+Chạy thật trên forward của Group test (case ngôn ngữ chat Bengali hiện tiếng Anh): triage `bug` 0.90, đọc 4 ảnh, tự chọn `cs-frontend`, source search tìm ra các file cài đặt ngôn ngữ, báo cáo nêu đúng điều còn thiếu: logic phát hiện ngôn ngữ nằm ở backend, chưa có code BE.
+
+Giới hạn đã biết: PRD digest (`host.files`) và tìm Meegle theo triệu chứng chưa chạy trong CLI; listener production vẫn park incident chưa có project ở `needs_input` nên chưa dùng bộ chọn project; `cs-frontend` là Flutter dashboard nên việc chọn repo cho tin về visitor widget cần hint tốt hơn.
+
+## 9. Trạng thái (2026-12-17): ĐÃ ĐÓNG
+
+Hai nhánh owner thêm trong lúc Phase 5 tạm dừng đã nằm trong luồng điều tra, `npm run check` sạch, test 199/199:
+
+- **Đọc BE:** `repo-map.json` khai 19 repo (17 có checkout local, gồm 11 service BE trong `BE_Repo/`); `pick-repos.ts` chọn repo theo bằng chứng, nên nhánh `source` đọc được cả BE. `source-repos.json` (`extra`) chỉ là đường lùi khi không chọn được, để trống là đúng. `old-backend` và `ai-agent` chưa có source trên máy.
+- **Đọc log Grafana:** nhánh `grafana` + tool `check-log` ([grafana-log-connector.md](grafana-log-connector.md)).
+
+Còn lại của Phase 5, theo thứ tự đề xuất:
+
+1. Chạy `npm run candidate` khi owner đưa chat id group candidate (chờ owner).
+2. PRD/Meegle theo triệu chứng trong CLI candidate (hiện chỉ chạy ở listener).
+3. Hàng rào + luồng sửa code theo lệnh DM (§3).
+4. Chưa commit: toàn bộ thay đổi Phase 5, Grafana và Phase 6 nằm chung trong working tree.
+
+## 10. Candidate 3 case của owner (2026-12-17)
+
+Đáp án ở [cases/candidate/phase5-expected.md](../../cases/candidate/phase5-expected.md), tin forward là 3 tin mới nhất của Group test. Chạy: `npm run candidate -- --chat oc_49e1caa66324d8c6409364da78a3110c --expect-file cases/candidate/phase5-expected.md`.
+
+| Lần chạy | type đúng/1 phần/sai | repo | cause | action |
+| --- | --- | --- | --- | --- |
+| Chưa nối Grafana | 2/1/0 | 2/0/1 | 2/1/0 | 0/3/0 |
+| Nối Grafana | 2/0/1 | 2/0/1 | 1/2/0 | 0/2/1 |
+| Sau sửa brief + Grafana | 2/1/0 | 2/0/1 | 2/1/0 | 0/3/0 |
+| Sau sửa thêm dịch vụ dự phòng + dòng nhiễu | 1/1/1 | 2/0/1 | 1/2/0 | 0/2/1 |
+
+Số liệu dao động giữa các lần chạy (3 case, 1 lần mỗi case), chưa đủ để nói brief tốt hơn hay kém đi. Lỗi thật tìm ra:
+
+- Nhánh `grafana` lấy giờ trong dòng đầu `[ts] Tên:` của tin forward làm giờ sự kiện, nên tra sai ngày. Đã sửa (`eventTime`, đọc cả "12-14 16:51 (GMT+8)").
+- Picker repo là model, có lần không chọn service nào nên Grafana bị bỏ. Đã thêm dự phòng `cs-chat-rpc`, `cs-agent-rpc` khi picker không chọn gì và thread có id cụ thể.
+- Dòng "hydrate message read state" bị coi là nhiễu nhưng chứa `current_agent_uid=1980`. Giờ giữ vài dòng khi không có gì khác khớp.
+- Id owner gọi "conversation ID" ở case 1 là `visitor_uid` trong log, không phải `conv_id`; lần theo `conv_id` sang dòng `conversation closed` chưa làm.
+- Brief báo cáo thêm: "Đúng thiết kế", log là fact, môi trường chỉ gắn đúng bằng chứng, caveat working tree, ảnh một phần.
+
+Chưa đạt: case 1 chưa kết luận "đúng thiết kế" ổn định; case 3 chưa ra đúng nguyên nhân bàn phím/`isAtBottom`.
+
+## 11. Đóng Phase 5 (2026-12-17)
+
+Đóng theo quyết định của owner dù điểm candidate chưa ổn định (§10). Chuyển sang giai đoạn sau, **chưa làm**:
+
+- Hàng rào và luồng sửa code theo lệnh DM (§3) và Phase 6 ([phase-6-source-trace.md](phase-6-source-trace.md)).
+- PRD/Meegle theo triệu chứng trong CLI candidate.
+- Lần theo `visitor_uid` → `conv_id` → dòng `conversation closed` trong nhánh `grafana`.
+- Chạy candidate nhiều lần mỗi case để tách nhiễu khỏi tác động của brief.
