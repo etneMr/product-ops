@@ -5,7 +5,7 @@
   "description": "agent project: product-ops",
   "scripts": {
     "check": "tsc --noEmit",
-    "test": "tsx --test bot/lib/*.test.ts bot/lib/investigate/*.test.ts bot/lib/report/*.test.ts",
+    "test": "tsx --test bot/lib/*.test.ts bot/lib/investigate/*.test.ts bot/lib/report/*.test.ts bot/lib/candidate/*.test.ts",
     "validate": "agent-sdk validate --dir .",
     "info": "agent-sdk info --dir . --json",
     "eval:list": "agent-sdk eval --dir . --list",
@@ -21,7 +21,8 @@
     "claude-room": "node scripts/with-env.mjs node scripts/claude-room.mjs",
     "claude-eval": "node scripts/with-env.mjs node scripts/claude-eval.mjs",
     "cases:triage": "node scripts/triage-cases.mjs",
-    "listen": "node scripts/with-env.mjs node scripts/phase2-listen.mjs"
+    "listen": "node scripts/with-env.mjs node scripts/phase2-listen.mjs",
+    "candidate": "node scripts/with-env.mjs node scripts/candidate.mjs"
   },
   "dependencies": {
     "@grok/agent-sdk": "^0.7.6",

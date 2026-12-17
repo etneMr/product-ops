@@ -1,5 +1,5 @@
 import type { IncidentStore } from "../incident-store";
-import type { IncomingMessage } from "../contracts";
+import type { Incident, IncomingMessage, EvidenceItem } from "../contracts";
 import { BranchUnavailable, evidencePrefix, runBranch, type Branch, type BranchId } from "./branch";
 import { planBranches, type PlanInput, type PlannedBranch } from "./plan";
 
@@ -9,6 +9,13 @@ export type CoordinatorDeps = {
   loadMessages: (incidentId: string) => Promise<IncomingMessage[]>;
   prdMapped: (project: string) => boolean | Promise<boolean>;
   sourceReady: (project: string) => boolean | Promise<boolean>;
+  /**
+   * Name the project from what the first branches found (images often show the product). Called once, only when the
+   * incident has none; the answer is checked against the catalog by the caller. Without it the project stays unresolved.
+   */
+  resolveProject?: (input: { incident: Incident; messages: readonly IncomingMessage[]; evidence: readonly EvidenceItem[] }) => Promise<string | undefined>;
+  /** The source branch can choose repositories itself (repo map), so it also runs when no project could be named. */
+  sourceWithoutProject?: boolean;
   now?: () => Date;
   leaseMs?: number;
   abort?: AbortSignal;
@@ -50,44 +57,83 @@ export async function investigate(incidentId: string, deps: CoordinatorDeps): Pr
   const gaps: BranchId[] = [];
   try {
     const messages = await deps.loadMessages(incidentId);
-    const project = incident.project.status === "resolved" ? incident.project.project : undefined;
-    const input: PlanInput = {
-      incident,
-      messages,
-      prdMapped: project ? await deps.prdMapped(project) : false,
-      sourceReady: project ? await deps.sourceReady(project) : false,
-    };
-    const plan: PlannedBranch[] = planBranches(input);
+    let project = incident.project.status === "resolved" ? incident.project.project : undefined;
+    const planFor = async (): Promise<PlannedBranch[]> =>
+      planBranches({
+        incident: incident!,
+        messages,
+        prdMapped: project ? await deps.prdMapped(project) : false,
+        sourceReady: project ? await deps.sourceReady(project) : false,
+      } satisfies PlanInput);
+    const done = new Set<BranchId>();
+    let plan = await planFor();
+    let resolvedLate = false;
 
-    for (const step of plan) {
-      const prefix = evidencePrefix(incidentId, incident.investigationVersion, step.branch);
-      if (incident.evidenceIds.some((e) => e.startsWith(prefix))) {
-        skipped.push(step.branch);
-        continue;
+    for (;;) {
+      for (const step of plan) {
+        if (done.has(step.branch)) continue;
+        done.add(step.branch);
+        const prefix = evidencePrefix(incidentId, incident.investigationVersion, step.branch);
+        if (incident.evidenceIds.some((e) => e.startsWith(prefix))) {
+          skipped.push(step.branch);
+          continue;
+        }
+        const branch = deps.branches[step.branch];
+        const evidence: EvidenceItem[] = [];
+        for (const e of incident.evidenceIds) {
+          const item = await store.getEvidence(e);
+          if (item) evidence.push(item);
+        }
+        const items = branch
+          ? await runBranch({ branch, incident, messages, project, evidence, now, abort: deps.abort })
+          : await runBranch({
+              branch: { id: step.branch, retries: 0, run: async () => { throw new BranchUnavailable(`${step.branch} is not available in this runtime`); } },
+              incident, messages, project, now, abort: deps.abort,
+            });
+        for (const item of items) await store.saveEvidence(item);
+        incident = await store.attachEvidence(incidentId, items.map((i) => i.evidenceId), incident.stateVersion);
+        ran.push(step.branch);
+        if (!items.some((i) => i.status === "success" || i.status === "conflict")) gaps.push(step.branch);
+        log(`investigate ${incidentId}: ${step.branch} -> ${items.map((i) => i.status).join(",")} (${step.reason})`);
       }
-      const branch = deps.branches[step.branch];
-      const items = branch
-        ? await runBranch({ branch, incident, messages, project, now, abort: deps.abort })
-        : await runBranch({
-            branch: { id: step.branch, retries: 0, run: async () => { throw new BranchUnavailable(`${step.branch} is not available in this runtime`); } },
-            incident, messages, project, now, abort: deps.abort,
-          });
-      for (const item of items) await store.saveEvidence(item);
-      incident = await store.attachEvidence(incidentId, items.map((i) => i.evidenceId), incident.stateVersion);
-      ran.push(step.branch);
-      if (!items.some((i) => i.status === "success" || i.status === "conflict")) gaps.push(step.branch);
-      log(`investigate ${incidentId}: ${step.branch} -> ${items.map((i) => i.status).join(",")} (${step.reason})`);
+      if (project) break;
+      if (!resolvedLate && deps.resolveProject) {
+        resolvedLate = true;
+        const evidence: EvidenceItem[] = [];
+        for (const e of incident.evidenceIds) {
+          const item = await store.getEvidence(e);
+          if (item) evidence.push(item);
+        }
+        const guess = await deps.resolveProject({ incident, messages, evidence }).catch((error) => {
+          log(`investigate ${incidentId}: resolve project lỗi: ${error instanceof Error ? error.message : error}`);
+          return undefined;
+        });
+        if (guess) {
+          incident = await store.setProject(incidentId, { status: "resolved", project: guess }, incident.stateVersion);
+          project = guess;
+          log(`investigate ${incidentId}: project ${guess} (từ bằng chứng đã thu)`);
+          plan = await planFor();
+          continue;
+        }
+      }
+      if (!deps.sourceWithoutProject || done.has("source")) break;
+      plan = [{ branch: "source", reason: "project chưa rõ; chọn repo theo repo map" }];
     }
 
     const needsProject = incident.project.status !== "resolved";
-    let hasLark = false;
-    for (const e of incident.evidenceIds) {
-      if (!e.includes(":lark:")) continue;
-      const item = await store.getEvidence(e);
-      if (item && (item.status === "success" || item.status === "conflict")) hasLark = true;
-    }
-    const to = needsProject || !hasLark ? "needs_input" : "reported";
-    const reason = needsProject ? "project unresolved; owner must name it" : !hasLark ? "no thread evidence" : "evidence collected";
+    const has = async (branch: BranchId) => {
+      for (const e of incident!.evidenceIds) {
+        if (!e.includes(`:${branch}:`)) continue;
+        const item = await store.getEvidence(e);
+        if (item && (item.status === "success" || item.status === "conflict")) return true;
+      }
+      return false;
+    };
+    const hasLark = await has("lark");
+    // Code found through the repo map is worth reporting even when the catalog project is unknown.
+    const blocked = needsProject && !(await has("source"));
+    const to = blocked || !hasLark ? "needs_input" : "reported";
+    const reason = blocked ? "project unresolved; owner must name it" : !hasLark ? "no thread evidence" : needsProject ? "evidence collected; project unresolved" : "evidence collected";
     incident = (await store.transition(incidentId, { to, actor: ACTOR, reason, expectedVersion: incident.stateVersion, outputIds: incident.evidenceIds })).incident;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

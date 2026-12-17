@@ -89,7 +89,7 @@ Các subagent: `classify`, `find-bug`, `check-bug`, `prd-digest`, `summarize-rep
 | Project registry | `projects` trong `host.kv` |
 | Source evidence | `trace-repo` (theo đường dẫn màn hình) |
 | Coding | Local branch + commit; không push/PR |
-| Grafana/Loki/Tempo | Chưa có tool/connection |
+| Grafana/Loki | Đọc qua Bifrost: tool `check-log`, nhánh `grafana` (xem docs/plans/grafana-log-connector.md). Tempo chưa có |
 | Relay delivery | `relay-forward`, có enable/eval/dedup gates |
 | Operational state | `host.kv`, host files và local Agent SDK state |
 

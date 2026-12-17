@@ -37,6 +37,8 @@ export type DispatchDeps = {
    * sent to anyone. Without an incident the batch still goes to the room.
    */
   investigate?: (incidentId: string) => Promise<{ state: string }>;
+  /** See `applyClassification`. Only meaningful together with `investigate`. */
+  investigateUnresolved?: boolean;
   onSent?: (batch: ConversationBatch, sessionId: string, incidentId: string | undefined) => void;
   log?: (line: string) => void;
 };
@@ -99,7 +101,7 @@ export async function dispatchOpenBatches(deps: DispatchDeps): Promise<DispatchS
           outcome = "no_triage";
         } else {
           const { signal, reused } = await triageBatch({ store, batch, messages, projects: deps.projects, model: deps.triage });
-          incident = await applyClassification(store, batch, signal);
+          incident = await applyClassification(store, batch, signal, "classify", { investigateUnresolved: !!deps.investigate && deps.investigateUnresolved });
           log(`triage ${batch.batchKey}: ${signal.classification} (${signal.confidence.toFixed(2)})${reused ? " [dùng lại]" : ""}`);
           if (!incident) {
             await store.setBatchStatus(batch.batchKey, "done", undefined, "non_bug");

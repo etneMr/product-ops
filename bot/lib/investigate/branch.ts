@@ -7,7 +7,7 @@ import type { EvidenceItem, Incident, IncomingMessage } from "../contracts";
  * coordinator: every failure becomes an EvidenceItem that says what is
  * missing, so a missing source is never read as a conclusion.
  */
-export const BRANCH_IDS = ["lark", "meegle", "prd", "source", "log", "image"] as const;
+export const BRANCH_IDS = ["lark", "meegle", "prd", "source", "log", "image", "grafana"] as const;
 export type BranchId = (typeof BRANCH_IDS)[number];
 
 export const DEFAULT_BRANCH_TIMEOUT_MS = 120_000;
@@ -17,6 +17,8 @@ export type BranchContext = {
   incident: Incident;
   messages: readonly IncomingMessage[];
   project?: string;
+  /** Evidence already collected for this incident by earlier branches (thread, images, PRD...). */
+  evidence?: readonly EvidenceItem[];
   signal: AbortSignal;
 };
 
@@ -99,6 +101,7 @@ export type RunBranchInput = {
   incident: Incident;
   messages: readonly IncomingMessage[];
   project?: string;
+  evidence?: readonly EvidenceItem[];
   now: () => Date;
   abort?: AbortSignal;
 };
@@ -126,7 +129,7 @@ export async function runBranch(input: RunBranchInput): Promise<EvidenceItem[]> 
     }
     try {
       const raw = await withTimeout(timeoutMs, input.abort, (signal) =>
-        branch.run({ incident, messages: input.messages, project: input.project, signal }),
+        branch.run({ incident, messages: input.messages, project: input.project, evidence: input.evidence, signal }),
       );
       const parsed = z.array(Finding).safeParse(raw);
       if (!parsed.success) {

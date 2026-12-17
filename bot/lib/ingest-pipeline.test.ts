@@ -144,6 +144,11 @@ test("ambiguous bug hint goes to classify; classification decides the incident",
   const triaged = await applyClassification(store, b3, { ...signal("bug", 0.9, "checkout"), conversationKey: b3.conversationKey });
   assert.equal(triaged?.state, "triaged");
   assert.deepEqual(triaged?.project, { status: "resolved", project: "checkout" });
+
+  const fourth = await poll([raw("om_4", "lỗi khi bấm hủy đơn")]);
+  const b4 = fourth.batches[0]!;
+  const unknown = await applyClassification(store, b4, { ...signal("bug", 0.9), conversationKey: b4.conversationKey }, "classify", { investigateUnresolved: true });
+  assert.equal(unknown?.state, "triaged"); // a confident bug with no project is investigated when the repo map can find the code
 });
 
 test("several replies in one poll become one batch; a new reply under an old root reopens its incident", async () => {

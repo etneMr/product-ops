@@ -1,3 +1,5 @@
+import { outboundBlock } from "../lib/outbound-guard";
+import { resolveOwnerOpenId } from "../lib/report/deliver";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -306,6 +308,10 @@ export default defineTool({
     }
     if (input.action !== "status" && input.action !== "document") {
       if (!(await callerIs(ctx, ALLOWED_AGENT))) return denied(input.action);
+    }
+    if (input.action === "reply" || input.action === "send") {
+      const blocked = outboundBlock(input, await resolveOwnerOpenId());
+      if (blocked) return { ok: false, action: input.action, text: "", error: blocked };
     }
     const bin = larkBin();
     if (!bin) return setupResult(input.action);

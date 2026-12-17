@@ -1,5 +1,6 @@
 import type { Incident, IncomingMessage } from "../contracts";
 import type { BranchId } from "./branch";
+import { identifiers, isSpecificId, reportedCid, reportedTimes } from "./grafana-query";
 
 /** Facts the host knows; none of them comes from a model. */
 export type PlanInput = {
@@ -28,13 +29,15 @@ export function planBranches(input: PlanInput): PlannedBranch[] {
   const out: PlannedBranch[] = [{ branch: "lark", reason: "thread context is always collected" }];
   const resolved = input.incident.project.status === "resolved" && input.incident.project.project;
   if (MEEGLE_LINK.test(body)) out.push({ branch: "meegle", reason: "message links a Meegle work item" });
-  if (resolved && input.prdMapped) out.push({ branch: "prd", reason: `project ${input.incident.project.project} has a PRD mapping` });
-  if (resolved && input.sourceReady) out.push({ branch: "source", reason: `project ${input.incident.project.project} resolves to one repository checkout` });
   if (input.messages.some((m) => !m.deleted && m.resources.some((r) => r.kind === "image" || r.kind === "video" || r.kind === "media"))) {
     out.push({ branch: "image", reason: "thread has screenshots or screen recordings that carry the symptom" });
   }
+  if (resolved && input.prdMapped) out.push({ branch: "prd", reason: `project ${input.incident.project.project} has a PRD mapping` });
+  if (resolved && input.sourceReady) out.push({ branch: "source", reason: `project ${input.incident.project.project} resolves to one repository checkout` });
   if (LOG_URL.test(body) || STACK_FRAME.test(body) || LOG_LINES.test(body)) {
     out.push({ branch: "log", reason: "thread contains log lines, a stack trace or a log link" });
   }
+  if (identifiers(input.messages).some(isSpecificId)) out.push({ branch: "grafana", reason: "thread names an id that production logs can be searched for" });
+  else if (reportedCid(input.messages) && reportedTimes(input.messages).length) out.push({ branch: "grafana", reason: "thread names a company id and a time, so its requests can be searched" });
   return out;
 }

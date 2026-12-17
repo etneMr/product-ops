@@ -49,6 +49,22 @@ test("plan picks branches only the data can justify", () => {
   assert.deepEqual(unresolved.map((p) => p.branch), ["lark"]);
 });
 
+test("without a project the source branch still runs when it can pick repositories", async () => {
+  const s = await setup("không gửi được ảnh", false);
+  const seen: (string | undefined)[] = [];
+  const source: Branch = { id: "source", run: async ({ project }) => (seen.push(project), [{ source: "repo:x", excerpt: "x", provenance: "map", status: "success" }]) };
+  const out = await investigate(s.incidentId, deps(s, { lark: ok("lark"), source }, { sourceWithoutProject: true, resolveProject: async () => undefined }));
+  assert.deepEqual(seen, [undefined]);
+  assert.equal(out.state, "reported");
+
+  const none = await setup("không gửi được ảnh", false);
+  const empty = await investigate(none.incidentId, deps(none, { lark: ok("lark"), source: failing("source", "boom") }, { sourceWithoutProject: true }));
+  assert.equal(empty.state, "needs_input");
+
+  const off = await setup("không gửi được ảnh", false);
+  assert.ok(!(await investigate(off.incidentId, deps(off, { lark: ok("lark"), source }))).ran.includes("source"));
+});
+
 test("timeout and unauthorized become missing evidence, not conclusions", async () => {
   const s = await setup("TypeError: x\n  at Foo.bar (a.js:1:1)\nhttps://project.larksuite.com/onjs37/story/detail/7");
   const slow: Branch = { id: "meegle", timeoutMs: 20, retries: 0, run: () => new Promise(() => undefined) };
@@ -113,5 +129,20 @@ test("branches cannot reach send tools: adapters get only context and a signal",
   const s = await setup("checkout broke");
   let keys: string[] = [];
   await investigate(s.incidentId, deps(s, { lark: { id: "lark", run: async (c) => { keys = Object.keys(c).sort(); return []; } } }));
-  assert.deepEqual(keys, ["incident", "messages", "project", "signal"]);
+  assert.deepEqual(keys, ["evidence", "incident", "messages", "project", "signal"]); // evidence = read-only copies of earlier findings
+});
+
+test("a project named late from the first branches' evidence unlocks the source and PRD branches", async () => {
+  const s = await setup("checkout broke", false);
+  const ran: string[] = [];
+  let sawEvidence = 0;
+  const branches = {
+    lark: { id: "lark" as const, run: async () => (ran.push("lark"), [{ source: "lark:x", excerpt: "thread", provenance: "p", status: "success" as const }]) },
+    source: { id: "source" as const, run: async (c: { project?: string }) => (ran.push(`source:${c.project}`), [{ source: "repo:p", excerpt: "code", provenance: "p", status: "success" as const }]) },
+  };
+  const d = deps(s, branches);
+  const out = await investigate(s.incidentId, { ...d, sourceReady: async (p: string) => p === "web", resolveProject: async ({ evidence }) => ((sawEvidence = evidence.length), "web") });
+  assert.deepEqual(ran, ["lark", "source:web"]);
+  assert.equal(sawEvidence, 1);
+  assert.equal(out.state, "reported");
 });

@@ -1,0 +1,4 @@
+{
+  "$comment": "Repo tìm code cùng với repo của project khi điều tra (ví dụ backend, không có trong danh mục project). path tuyệt đối hoặc ~/..., phải là git checkout. Chưa điền thì chỉ tìm trong repo của project.",
+  "extra": []
+}

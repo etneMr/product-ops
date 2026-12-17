@@ -345,14 +345,17 @@ export const CONFIDENT_BUG = 0.7;
  * Result of the model `classify` step for one batch, recorded once.
  * Non-bug opens nothing. A confident bug with exactly one project is
  * triaged; anything less certain is opened and parked in `needs_input`.
+ * With `investigateUnresolved`, a confident bug without exactly one project
+ * is triaged too, because the investigation can find the repository itself.
  */
-export async function applyClassification(store: IncidentStore, batch: ConversationBatch, signalInput: unknown, actor = "classify"): Promise<Incident | undefined> {
+export async function applyClassification(store: IncidentStore, batch: ConversationBatch, signalInput: unknown, actor = "classify", opts: { investigateUnresolved?: boolean } = {}): Promise<Incident | undefined> {
   const { signal } = await store.recordSignal(batch.batchKey, signalInput);
   if (signal.conversationKey !== batch.conversationKey) throw new Error("signal is for another conversation");
   if (signal.classification === "non_bug") return undefined;
   const projects = signal.projectCandidates.filter((p) => p.score >= 0.5);
-  const confident = signal.classification === "bug" && signal.confidence >= CONFIDENT_BUG && projects.length === 1;
-  return openTriaged(store, batch, actor, confident ? projects[0]?.project : undefined, !confident);
+  const sureBug = signal.classification === "bug" && signal.confidence >= CONFIDENT_BUG;
+  const confident = sureBug && projects.length === 1;
+  return openTriaged(store, batch, actor, confident ? projects[0]?.project : undefined, !confident && !(sureBug && opts.investigateUnresolved));
 }
 
 async function openTriaged(store: IncidentStore, batch: ConversationBatch, actor: string, project: string | undefined, park: boolean): Promise<Incident> {

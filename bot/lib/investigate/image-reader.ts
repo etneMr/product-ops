@@ -5,6 +5,7 @@ import path from "node:path";
 import { larkBin, withLarkProfile } from "../lark-bin";
 import { runCli } from "../plan-model";
 import type { ImageDeps, ImageRef, VideoRef } from "./branches/image";
+import { SEARCH_RULES, type SymptomSearch } from "./branches/source-search";
 
 const MAX_BYTES = 5_000_000;
 const MAX_VIDEO_BYTES = 80_000_000;
@@ -75,8 +76,7 @@ export function claudeImageDescriber(model = "haiku", timeoutMs = 150_000): Imag
     } catch (error) {
       throw error instanceof Error ? error : new Error("claude không trả JSON");
     }
-    const parts = result.split(/^\s*===\s*$/m).map((p) => p.trim());
-    return files.map((_, i) => parts[i] ?? "");
+    return splitDescriptions(result, files.length);
   };
 }
 
@@ -154,4 +154,34 @@ export function claudeVideoDescriber(model = "haiku", timeoutMs = 200_000): NonN
     if (parsed.is_error || typeof parsed.result !== "string") throw new Error("claude báo lỗi khi đọc video");
     return parsed.result;
   };
+}
+
+/** Symptom search through `claude -p`: Read, Grep and Glob only, confined to the repository. */
+export function claudeSourceSearcher(model = process.env.SOURCE_SEARCH_MODEL || "sonnet", timeoutMs = 300_000): SymptomSearch {
+  return async (repo, brief) => {
+    const env: NodeJS.ProcessEnv = {};
+    for (const [k, v] of Object.entries(process.env)) if (!/^(ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDECODE$)/.test(k)) env[k] = v;
+    const out = await runCli({
+      command: "claude",
+      args: ["-p", "--model", model, "--system-prompt", SEARCH_RULES, "--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob",
+        "--add-dir", repo.path, "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--output-format", "json"],
+      input: brief,
+      cwd: repo.path,
+      env,
+      timeoutMs,
+    });
+    const parsed = JSON.parse(out) as { is_error?: boolean; result?: string };
+    if (parsed.is_error || typeof parsed.result !== "string") throw new Error("claude báo lỗi khi tìm source");
+    return parsed.result;
+  };
+}
+
+/**
+ * One section per image, separated by a line of `===`. Models add a leading or trailing separator or merge sections;
+ * when the count still does not match, the whole text goes on the first image so nothing is lost or shifted onto the wrong one.
+ */
+export function splitDescriptions(text: string, count: number): string[] {
+  const parts = text.split(/^\s*={3,}\s*$/m).map((p) => p.trim()).filter(Boolean);
+  if (parts.length === count) return parts;
+  return Array.from({ length: count }, (_, i) => (i === 0 ? text.trim() : "(đã gộp vào mô tả của ảnh đầu tiên)"));
 }

@@ -1,0 +1,17 @@
+{
+  "$comment": "Service BE (tên namespace Loki = tên repo) được phép tra log, chỉ cluster prod. next = service tra tiếp khi service đầu không có dòng nào (theo edges của repo-map.json). Không thêm cs-chat-storage-svc: nó in cả payload của nhiều tenant. billing-rpc, sequence-rpc không thấy log prod khi kiểm 2026-12-16.",
+  "datasource": "bflqlawyt93pcf",
+  "services": {
+    "cs-agent-rpc": { "next": ["cs-chat-rpc", "passport"] },
+    "cs-visitor-rpc": { "next": ["cs-chat-rpc", "cs-storage-rpc"] },
+    "cs-chat-rpc": { "next": ["cs-consumer-worker", "cs-storage-rpc"] },
+    "cs-storage-rpc": { "next": ["cs-chat-rpc"] },
+    "cs-consumer-worker": { "next": ["cs-chat-rpc"] },
+    "cs-job-rpc": { "next": ["cs-chat-rpc"] },
+    "passport": { "next": [] },
+    "billing-rpc": { "next": [] },
+    "cs-helpcenter-rpc": { "next": [] },
+    "cs-import-export-rpc": { "next": [] },
+    "sequence-rpc": { "next": [] }
+  }
+}

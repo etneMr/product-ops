@@ -2,8 +2,8 @@
   "$comment": "Đường chạy Claude: cửa ngõ là claude -p, agent con là --agents. model: haiku | sonnet | opus hoặc ID đầy đủ. tools: tool product-ops qua MCP proxy theo vai. builtin: tool có sẵn của Claude CLI. relay-forward không mở ở đường này. gateway.meegle: tool đọc Meegle mở cho cửa ngõ khi có MEEGLE_MCP_TOKEN.",
   "gateway": {
     "model": "haiku",
-    "tools": ["room", "prd-table", "read-link", "read-image", "projects", "trace-repo", "repo-agent", "lark"],
-    "skills": ["intake", "prd-fields"],
+    "tools": ["room", "prd-table", "read-link", "read-image", "projects", "trace-repo", "repo-agent", "lark", "check-log"],
+    "skills": ["intake", "prd-fields", "log-check"],
     "meegle": ["get_workitem_brief", "get_workitem_field_meta", "list_todo", "search_by_mql", "search_project_info"]
   },
   "agents": {

@@ -82,3 +82,25 @@ test("image branch: a recording becomes one finding built from its frames; no vi
   const mixed = await runBranch({ branch: imageBranch(base), incident, messages, now: NOW });
   assert.ok(mixed[0]!.provenance.includes("runtime chưa đọc được video"));
 });
+
+import { splitDescriptions } from "./image-reader";
+import { acceptChoice, resolveRequest } from "./resolve-project";
+
+test("image descriptions: separators are tolerated, a count mismatch never shifts text onto the wrong image", () => {
+  assert.deepEqual(splitDescriptions("a\n===\nb", 2), ["a", "b"]);
+  assert.deepEqual(splitDescriptions("===\na\n===\nb\n===", 2), ["a", "b"]);
+  const merged = splitDescriptions("Ảnh 1 và 2 giống nhau", 2);
+  assert.equal(merged[0], "Ảnh 1 và 2 giống nhau");
+  assert.match(merged[1]!, /gộp/);
+});
+
+test("project resolver: accepts only a listed id with enough confidence; evidence is in the request, credentials are not", () => {
+  const list = [{ id: "proj_cs", name: "cs-frontend", hint: "workbench của CS", keywords: ["cs"] }, { id: "proj_w", name: "widget", keywords: [] }];
+  assert.equal(acceptChoice('{"project":"proj_cs","confidence":0.8}', list), "proj_cs");
+  assert.equal(acceptChoice('{"project":"proj_cs","confidence":0.4}', list), undefined);
+  assert.equal(acceptChoice('{"project":"proj_zzz","confidence":0.9}', list), undefined);
+  assert.equal(acceptChoice('{"project":null,"confidence":0.9}', list), undefined);
+  assert.equal(acceptChoice("không phải JSON", list), undefined);
+  const request = resolveRequest([msg("om_1", [], { content: "Welcome message\npassword: hunter2" })], [{ evidenceId: "e", type: "image", status: "success", excerpt: "Workbench màu hồng", source: "s", provenance: "p" } as never], list);
+  assert.ok(request.includes("workbench của CS") && request.includes("Workbench màu hồng") && !request.includes("hunter2"));
+});

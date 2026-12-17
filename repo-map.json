@@ -1,0 +1,74 @@
+{
+  "$comment": "Nguồn duy nhất về repo của 2 bản WellyTalk. Bot chọn repo để đọc code từ file này (bot/lib/investigate/pick-repos.ts); trang docs/service-map.html sinh từ đây bằng `node scripts/repo-map-page.mjs`. kind: fe | be | shared | external (external = không có source).",
+  "root": "~/StackTechProjects",
+  "systems": [
+    { "id": "old", "name": "Bản cũ", "signals": "Giao diện CS viết bằng Flutter; domain cs.wellytalk.com, chat.wellytalk.com, chat.textedge.net, chat-sdk.wellytalk.com, *.stacktech.org; script wellytalkSDK.js / wellyTalkSdk.min.js." },
+    { "id": "new", "name": "Bản refactor mới", "signals": "Workbench React trong wellytalk-monorepo; API /cs/v1, /passport/v1, /helpcenter/v1; domain *-web.wellytalk.com, *-apisix-gateway.wellytalk.com; CID, Passport." }
+  ],
+  "rules": [
+    "Xét tên nhóm chat trước. Tên nhóm có 'refactor' (không phân biệt hoa thường): thường là bản mới.",
+    "Câu hỏi về bản cũ chỉ đến từ nhóm '线上问题技术支持（Tech Support）': trong nhóm này mặc định là bản cũ, trừ khi nội dung có dấu hiệu bản mới rõ ràng. Nhóm có tên khác thì không chọn repo bản cũ, trừ khi nội dung nói rõ là bản cũ.",
+    "Không có tên nhóm và nội dung không đủ căn cứ để biết bản nào thì chọn repo giao diện tương ứng của CẢ HAI bản.",
+    "Lỗi phía khách (widget, bong bóng chat): bản cũ là cra-chat-bubble (chat) hoặc chat-sdk-iframe (nhúng, mở/đóng); bản mới là wellytalk-monorepo.",
+    "Lỗi phía nhân viên CS (workbench, cài đặt): bản cũ là cs-frontend; bản mới là wellytalk-monorepo.",
+    "Bản mới, triệu chứng do server (dữ liệu sai, không gửi được, gán/đóng chat, automation, quyền): chọn thêm service BE đúng việc. Bản cũ không có source BE."
+  ],
+  "repos": [
+    { "id": "cs-frontend", "system": "old", "kind": "fe", "col": 0, "path": "cs-frontend", "about": "Bản cũ: workbench của nhân viên CS, Flutter web. Cài đặt, hội thoại, report phía CS." },
+    { "id": "chat-sdk-iframe", "system": "old", "kind": "fe", "col": 0, "path": "chat-sdk-iframe-frontend", "about": "Bản cũ: script nhúng vào website khách (Preact): nút chat, mở/đóng iframe, gọi từ trang chủ nhà. README ghi là 'Chat Bubble Plugin'." },
+    { "id": "cra-chat-bubble", "system": "old", "kind": "fe", "col": 1, "path": "cra-chat-bubble-plugin-frontend", "about": "Bản cũ: ứng dụng chat của khách chạy trong iframe (React, Redux, WebSocket): tin nhắn, form, automation phía khách. README ghi là 'Chat SDK'." },
+    { "id": "old-backend", "system": "old", "kind": "external", "col": 2, "about": "BE bản cũ (api/devapi/auth.stacktech.org). Không có source." },
+
+    { "id": "wellytalk-monorepo", "system": "new", "kind": "fe", "col": 0, "path": "wellytalk-monorepo", "about": "Bản mới, toàn bộ FE: apps/workbench (thay cs-frontend), apps/widget (thay cra-chat-bubble), apps/sdk (thay chat-sdk-iframe), apps/passport (đăng nhập). API client trong packages/api-client, realtime trong packages/realtime." },
+    { "id": "cs-agent-rpc", "system": "new", "kind": "be", "col": 1, "path": "BE_Repo/cs-agent-rpc", "about": "API cho workbench /cs/v1/*: agent, group, website, label, quick answer, routing, SLA, report, dashboard, knowledge, form, dịch, billing." },
+    { "id": "cs-visitor-rpc", "system": "new", "kind": "be", "col": 1, "path": "BE_Repo/cs-visitor-rpc", "about": "API cho widget/SDK /cs/v1/visitor/*: token, cấu hình widget, tin nhắn, dịch." },
+    { "id": "passport", "system": "new", "kind": "be", "col": 1, "path": "BE_Repo/passport", "about": "/passport/v1/*: đăng nhập, OAuth, CID, user, role, quyền." },
+    { "id": "cs-helpcenter-rpc", "system": "new", "kind": "be", "col": 1, "path": "BE_Repo/cs-helpcenter-rpc", "about": "/helpcenter/v1/*: CMS và trang help center công khai." },
+    { "id": "cs-chat-rpc", "system": "new", "kind": "be", "col": 2, "path": "BE_Repo/cs-chat-rpc", "about": "Lõi chat: tạo/đóng/gán/chuyển hội thoại, hàng đợi, routing, automation, đẩy realtime." },
+    { "id": "cs-storage-rpc", "system": "new", "kind": "be", "col": 3, "path": "BE_Repo/cs-storage-rpc", "about": "Ghi/đọc DB hội thoại và tin nhắn, lưu trữ, số liệu report." },
+    { "id": "cs-consumer-worker", "system": "new", "kind": "be", "col": 3, "path": "BE_Repo/cs-consumer-worker", "about": "Đọc Kafka rồi gọi lại cs-chat-rpc: ghi DB, xả hàng đợi, chạy automation." },
+    { "id": "cs-job-rpc", "system": "new", "kind": "be", "col": 3, "path": "BE_Repo/cs-job-rpc", "about": "Cron và xử lý bù: đồng bộ tồn, vòng đời hội thoại, visitor offline, auto kick agent, dashboard." },
+    { "id": "cs-import-export-rpc", "system": "new", "kind": "be", "col": 2, "path": "BE_Repo/cs-import-export-rpc", "about": "Worker xuất dataset ra ZIP lên S3." },
+    { "id": "billing-rpc", "system": "new", "kind": "be", "col": 2, "path": "BE_Repo/billing-rpc", "about": "Nạp tiền (USOTC)." },
+    { "id": "sequence-rpc", "system": "new", "kind": "be", "col": 3, "path": "BE_Repo/sequence-rpc", "about": "Sinh số thứ tự." },
+    { "id": "proto-repo", "system": "new", "kind": "shared", "col": 2, "path": "BE_Repo/proto-repo", "about": "Định nghĩa API mọi service (URL HTTP ↔ RPC, field). Chọn khi lỗi lệch field hoặc route giữa FE và BE." },
+    { "id": "go-common-tools", "system": "new", "kind": "shared", "col": 2, "path": "BE_Repo/go-common-tools", "about": "Code Go dùng chung: mã lỗi, gray release, xác thực giữa service." },
+    { "id": "ai-agent", "system": "new", "kind": "external", "col": 3, "about": "Service AI trả lời tự động. Không có source." }
+  ],
+  "edges": [
+    { "from": "chat-sdk-iframe", "to": "cra-chat-bubble", "type": "iframe", "inferred": true },
+    { "from": "cs-frontend", "to": "old-backend", "type": "http" },
+    { "from": "cra-chat-bubble", "to": "old-backend", "type": "http" },
+
+    { "from": "wellytalk-monorepo", "to": "cs-agent-rpc", "type": "http" },
+    { "from": "wellytalk-monorepo", "to": "cs-visitor-rpc", "type": "http" },
+    { "from": "wellytalk-monorepo", "to": "passport", "type": "http" },
+    { "from": "wellytalk-monorepo", "to": "cs-helpcenter-rpc", "type": "http" },
+    { "from": "cs-agent-rpc", "to": "cs-chat-rpc", "type": "grpc" },
+    { "from": "cs-agent-rpc", "to": "cs-storage-rpc", "type": "grpc" },
+    { "from": "cs-agent-rpc", "to": "passport", "type": "grpc" },
+    { "from": "cs-visitor-rpc", "to": "cs-chat-rpc", "type": "grpc" },
+    { "from": "cs-visitor-rpc", "to": "cs-storage-rpc", "type": "grpc" },
+    { "from": "cs-visitor-rpc", "to": "cs-agent-rpc", "type": "grpc" },
+    { "from": "cs-helpcenter-rpc", "to": "passport", "type": "grpc" },
+    { "from": "cs-chat-rpc", "to": "cs-agent-rpc", "type": "grpc" },
+    { "from": "cs-chat-rpc", "to": "cs-storage-rpc", "type": "grpc" },
+    { "from": "cs-chat-rpc", "to": "cs-consumer-worker", "type": "kafka" },
+    { "from": "cs-consumer-worker", "to": "cs-chat-rpc", "type": "grpc" },
+    { "from": "cs-job-rpc", "to": "cs-consumer-worker", "type": "kafka" },
+    { "from": "cs-job-rpc", "to": "cs-chat-rpc", "type": "grpc" },
+    { "from": "cs-job-rpc", "to": "cs-storage-rpc", "type": "grpc" },
+    { "from": "cs-job-rpc", "to": "cs-agent-rpc", "type": "grpc" },
+    { "from": "cs-job-rpc", "to": "passport", "type": "grpc" },
+    { "from": "cs-chat-rpc", "to": "wellytalk-monorepo", "type": "realtime" },
+    { "from": "cs-chat-rpc", "to": "ai-agent", "type": "grpc" },
+    { "from": "ai-agent", "to": "cs-chat-rpc", "type": "grpc" },
+    { "from": "cs-agent-rpc", "to": "cs-import-export-rpc", "type": "db", "inferred": true }
+  ],
+  "replaced": [
+    ["cs-frontend", "apps/workbench", "Màn hình nhân viên CS"],
+    ["cra-chat-bubble", "apps/widget", "Chat của khách (trong iframe)"],
+    ["chat-sdk-iframe", "apps/sdk", "Script nhúng vào website khách"],
+    ["(đăng nhập cũ)", "apps/passport", "Đăng nhập / SSO"]
+  ]
+}

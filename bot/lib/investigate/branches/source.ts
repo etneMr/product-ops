@@ -2,11 +2,14 @@ import { execFile } from "node:child_process";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import type { EvidenceItem, IncomingMessage } from "../../contracts";
 import type { Branch, Finding } from "../branch";
+import { searchBrief, sanitizeSearchAnswer, type SearchRepo, type SymptomSearch } from "./source-search";
 
 const run = promisify(execFile);
 const MAX_ANCHORS = 3;
 const MAX_HITS = 3;
+const MAX_SEARCH_REPOS = 3;
 const WINDOW = 10;
 const EXT = "(?:tsx?|jsx?|mjs|cjs|vue|py|go|java|kt|rb|php)";
 
@@ -18,6 +21,13 @@ export type SourceDeps = {
   /** Repository path of a resolved project id, or undefined when unknown. */
   repoPath: (project: string) => Promise<string | undefined>;
   locate: SourceLocator;
+  /** Symptom search for threads without a stack frame or path. Absent = anchors only. */
+  search?: SymptomSearch;
+  /** Other repositories searched with the project's own one (for example the backend). */
+  extraRepos?: () => Promise<SearchRepo[]>;
+  /** Repositories chosen for this symptom (repo map). A non-empty answer replaces the project's own and extra ones. */
+  pickRepos?: (input: { messages: readonly IncomingMessage[]; evidence: readonly EvidenceItem[] }) => Promise<SearchRepo[]>;
+  projectName?: (project: string) => Promise<string | undefined>;
 };
 
 /** File:line pairs named by stack frames or paths in the thread. Pure. */
@@ -41,14 +51,15 @@ export function extractAnchors(texts: readonly string[]): Anchor[] {
 export function sourceBranch(deps: SourceDeps): Branch {
   return {
     id: "source",
-    async run({ messages, project }): Promise<Finding[]> {
-      if (!project) return [];
-      const repo = await deps.repoPath(project);
-      if (!repo) throw new Error(`no repository path for project ${project}`);
-      const anchors = extractAnchors(messages.filter((m) => !m.deleted).map((m) => m.content));
+    async run({ messages, project, evidence }): Promise<Finding[]> {
+      // Without a project only the repo map can say where to look.
+      if (!project && !(deps.pickRepos && deps.search)) return [];
+      const repo = project ? await deps.repoPath(project) : undefined;
+      if (project && !repo) throw new Error(`no repository path for project ${project}`);
+      const anchors = repo ? extractAnchors(messages.filter((m) => !m.deleted).map((m) => m.content)) : [];
       const out: Finding[] = [];
       for (const anchor of anchors) {
-        for (const hit of (await deps.locate(repo, anchor)).slice(0, MAX_HITS)) {
+        for (const hit of (await deps.locate(repo!, anchor)).slice(0, MAX_HITS)) {
           out.push({
             source: `repo:${project}`,
             excerpt: hit.text,
@@ -58,6 +69,30 @@ export function sourceBranch(deps: SourceDeps): Branch {
             status: "success",
           });
         }
+      }
+      if (deps.search && out.length === 0) {
+        const own: SearchRepo | undefined = project && repo ? { id: (await deps.projectName?.(project)) ?? project, path: repo } : undefined;
+        const picked = (await deps.pickRepos?.({ messages, evidence: evidence ?? [] })) ?? [];
+        const fallback = own ? [own, ...((await deps.extraRepos?.()) ?? []).filter((r) => r.path !== repo)] : [];
+        const repos = (picked.length ? picked : fallback).slice(0, MAX_SEARCH_REPOS);
+        const failures: string[] = [];
+        for (const r of repos) {
+          try {
+            const answer = sanitizeSearchAnswer(await deps.search(r, searchBrief(messages, evidence ?? [], r)), r);
+            if (!answer.text.trim()) continue;
+            out.push({
+              source: `repo:${r.id}`,
+              excerpt: answer.text,
+              reference: r.path,
+              provenance: `model đọc code read-only (Read/Grep/Glob) trong working tree của ${r.id} theo triệu chứng trong thread; chưa chạy, không phải bản deploy${answer.missing.length ? `; ${answer.missing.length} đường dẫn model nêu không tồn tại và đã bị đánh dấu` : ""}`,
+              freshness: "live",
+              status: "success",
+            });
+          } catch (error) {
+            failures.push(`${r.id}: ${error instanceof Error ? error.message : "lỗi"}`.slice(0, 160));
+          }
+        }
+        if (out.length === 0 && failures.length > 0) throw new Error(`tìm source theo triệu chứng lỗi (${failures.join("; ")})`);
       }
       return out;
     },

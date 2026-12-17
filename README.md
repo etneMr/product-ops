@@ -36,6 +36,7 @@ Tạo `.env.local` ở gốc repo (đã có trong `.gitignore`):
 
 ```bash
 MEEGLE_MCP_TOKEN=<token MCP của Meegle>
+BIFROST_API_KEY=<key Bifrost, để tra log Grafana>
 ```
 
 Kiểm tra Lark CLI:

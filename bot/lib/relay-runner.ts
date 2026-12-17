@@ -4,7 +4,10 @@ import type { ChannelStartArgs, SendMessageFn } from "@grok/agent-sdk/channels";
 import type { ConversationBatch } from "./contracts";
 import { dispatchOpenBatches } from "./batch-dispatch";
 import { createAdapters, gitLocator } from "./investigate/adapters";
-import { claudeImageDescriber, claudeVideoDescriber, larkImageDownloader, larkVideoDownloader, swiftFrameExtractor } from "./investigate/image-reader";
+import { loadSourceRepos } from "./source-repos";
+import { loadRpcMethods, logQueryPicker } from "./investigate/pick-log-query";
+import { loadRepoMap, repoPicker } from "./investigate/pick-repos";
+import { claudeSourceSearcher, claudeImageDescriber, claudeVideoDescriber, larkImageDownloader, larkVideoDownloader, swiftFrameExtractor } from "./investigate/image-reader";
 import { investigate } from "./investigate/coordinator";
 import type { McpReader } from "./investigate/branches/meegle";
 import { loadPrdDigest, type PrdFiles } from "./prd-store";
@@ -470,8 +473,9 @@ function investigator(s: State): ((incidentId: string) => Promise<{ state: strin
   if (!investigationEnabled() || !store) return undefined;
   const files = s.files;
   const adapters = createAdapters({
-    source: { repoPath: (p) => catalogRepo(s, p), locate: gitLocator },
+    source: { repoPath: (p) => catalogRepo(s, p), locate: gitLocator, search: claudeSourceSearcher(), extraRepos: async () => loadSourceRepos(), pickRepos: repoPicker(planTriageModel(60_000), loadRepoMap(), async (id) => (await loadDirectory(s))?.chats.find((c) => c.chatId === id)?.name), projectName: (p) => catalogName(s, p) },
     mcp: s.mcp,
+    pickLogQuery: logQueryPicker(planTriageModel(60_000), loadRpcMethods()),
     image: { download: larkImageDownloader(), describe: claudeImageDescriber(), video: { download: larkVideoDownloader(), frames: swiftFrameExtractor(), describe: claudeVideoDescriber() } },
     prd: files ? { loadRows: async () => (await loadPrdDigest(files)).rows, projectName: (p) => catalogName(s, p) } : undefined,
   });
@@ -482,6 +486,7 @@ function investigator(s: State): ((incidentId: string) => Promise<{ state: strin
       loadMessages: (id) => store.incidentMessages(id),
       prdMapped: async () => (files ? (await loadPrdDigest(files)).rows.length > 0 : false),
       sourceReady: async (p) => isGitRepo(await catalogRepo(s, p)),
+      sourceWithoutProject: !!loadRepoMap(),
       log: relayLog,
     });
 }
@@ -523,6 +528,7 @@ async function dispatchBatches(s: State, chat: RelayChat, generation: number): P
     chatId: chat.chatId,
     send,
     investigate: run,
+    investigateUnresolved: !!loadRepoMap(),
     triage,
     projects: await projectKeywords(s, chat.chatId),
     buildPrompt: (batch, lines, incidentId) => batchPrompt(batch, chat, lines, incidentId),
