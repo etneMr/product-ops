@@ -4,6 +4,7 @@ import type { ChannelStartArgs, SendMessageFn } from "@grok/agent-sdk/channels";
 import type { ConversationBatch } from "./contracts";
 import { dispatchOpenBatches } from "./batch-dispatch";
 import { createAdapters, gitLocator } from "./investigate/adapters";
+import { pinRepo } from "./source-trace/pin";
 import { loadSourceRepos } from "./source-repos";
 import { loadRpcMethods, logQueryPicker } from "./investigate/pick-log-query";
 import { loadRepoMap, repoPicker } from "./investigate/pick-repos";
@@ -473,7 +474,7 @@ function investigator(s: State): ((incidentId: string) => Promise<{ state: strin
   if (!investigationEnabled() || !store) return undefined;
   const files = s.files;
   const adapters = createAdapters({
-    source: { repoPath: (p) => catalogRepo(s, p), locate: gitLocator, search: claudeSourceSearcher(), extraRepos: async () => loadSourceRepos(), pickRepos: repoPicker(planTriageModel(60_000), loadRepoMap(), async (id) => (await loadDirectory(s))?.chats.find((c) => c.chatId === id)?.name), projectName: (p) => catalogName(s, p) },
+    source: { repoPath: (p) => catalogRepo(s, p), locate: gitLocator, pin: (r) => pinRepo(r), repoByName: async (id) => loadRepoMap()?.repos.find((r) => r.id === id), search: claudeSourceSearcher(), extraRepos: async () => loadSourceRepos(), pickRepos: repoPicker(planTriageModel(60_000), loadRepoMap(), async (id) => (await loadDirectory(s))?.chats.find((c) => c.chatId === id)?.name), projectName: (p) => catalogName(s, p) },
     mcp: s.mcp,
     pickLogQuery: logQueryPicker(planTriageModel(60_000), loadRpcMethods()),
     image: { download: larkImageDownloader(), describe: claudeImageDescriber(), video: { download: larkVideoDownloader(), frames: swiftFrameExtractor(), describe: claudeVideoDescriber() } },

@@ -26,6 +26,7 @@ export function renderReport(report: PersonalReport, incident: Pick<Incident, "i
     clip(`3. Thiếu hoặc mâu thuẫn\n${bullets(report.missing)}`, 900),
     clip(`4. Giả thuyết\n${bullets(report.hypotheses.map((h) => `${h.text} (độ tin cậy ${Math.round(h.confidence * 100)}%)`))}`, 700),
     clip(`5. Vùng code liên quan\n${bullets(report.codeAreas)}`, 400),
+    ...(report.codeTrace?.length ? [clip(`5b. Truy vết code (git, do máy dựng)\n${bullets(report.codeTrace)}`, 1_100)] : []),
     clip(`6. Việc nên làm tiếp\n${report.nextAction || "(chưa có đề xuất)"}`, 500),
     clip(`7. Cần bạn duyệt\n${bullets(report.approvalActions)}`, 500),
     clip(`8. Nguồn\nchat: ${report.refs.chatIds.join(", ") || "-"}\nthread: ${report.refs.threadIds.join(", ") || "-"}\ntin gốc: ${report.refs.rootMessageIds.join(", ") || "-"}\ntin dùng: ${report.refs.messageIds.length} tin`, 500),

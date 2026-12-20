@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import type { EvidenceItem, Incident, IncomingMessage } from "../contracts";
 import { runBranch } from "./branch";
-import { sourceBranch } from "./branches/source";
+import { gitLocator, sourceBranch } from "./branches/source";
 import { searchBrief, verifyPaths } from "./branches/source-search";
 import { planBranches } from "./plan";
 
@@ -26,10 +26,11 @@ function repo(): string {
 
 test("verifyPaths keeps real files and marks invented ones", () => {
   const dir = repo();
-  const r = verifyPaths("Vùng code: src/mask.ts:1 — che số; src/ghost/phone.ts:9 — bịa; index.ts", dir);
+  const r = verifyPaths("Vùng code: src/mask.ts:1 — che số; src/mask.ts:99 — bịa dòng; src/ghost/phone.ts:9 — bịa; index.ts", dir);
   assert.ok(r.text.includes("src/mask.ts:1"));
+  assert.ok(r.text.includes("[không thấy dòng: src/mask.ts:99]"));
   assert.ok(r.text.includes("[không thấy file: src/ghost/phone.ts]"));
-  assert.deepEqual(r.missing, ["src/ghost/phone.ts"]);
+  assert.deepEqual(r.missing, ["src/mask.ts:99", "src/ghost/phone.ts"]);
   assert.ok(r.text.includes("index.ts")); // a bare name is not a path claim
   assert.equal(verifyPaths("../../etc/passwd.json", dir).missing.length, 0); // outside the repo: never probed
 });
@@ -76,4 +77,40 @@ test("plan runs image and PRD before source so the search sees them", () => {
   const withImage = { ...msg("x"), resources: [{ kind: "image", key: "img_1" }] };
   const order = planBranches({ incident, messages: [withImage], prdMapped: true, sourceReady: true }).map((p) => p.branch);
   assert.ok(order.indexOf("image") < order.indexOf("source") && order.indexOf("prd") < order.indexOf("source"));
+});
+
+test("source branch: git grep tất định ở ref main + lịch sử, không gọi model; repo owner không bị đụng", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { realpathSync, readFileSync } = await import("node:fs");
+  const { pinRepo } = await import("../source-trace/pin");
+  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+  const sh = (cwd: string, args: string[]) => execFileSync("git", args, { cwd, env, encoding: "utf8" });
+  const dir = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "src-int-"))), "svc");
+  const trees = path.join(path.dirname(dir), "trees");
+  mkdirSync(dir);
+  sh(dir, ["init", "-q", "-b", "main"]);
+  writeFileSync(path.join(dir, "close.go"), 'package x\nvar E = errors.New("ERR_CONV_CLOSED")\n');
+  sh(dir, ["add", "."]);
+  sh(dir, ["commit", "-qm", "feat: closed (#9)"]);
+  sh(dir, ["checkout", "-qb", "wip"]);
+  writeFileSync(path.join(dir, "close.go"), "package x // chưa commit\n");
+
+  let modelCalls = 0;
+  const deps = { repoPath: async () => dir, locate: async () => [], pin: (r: { id: string; path: string }) => pinRepo(r, { root: trees }), search: async () => (modelCalls++, "model") };
+  const [item] = await runBranch({ branch: sourceBranch(deps), incident, messages: [msg("Hiện lỗi ERR_CONV_CLOSED khi gửi")], project: "p1", now: NOW });
+  assert.equal(item!.status, "success");
+  assert.equal(modelCalls, 0);
+  assert.match(item!.excerpt, /close\.go:2/);
+  assert.match(item!.excerpt, /Đưa vào: [0-9a-f]{7} .* feat: closed \(#9\) \(PR 9\)/);
+  assert.match(item!.provenance, /ref main@[0-9a-f]{7}/);
+  assert.equal(readFileSync(path.join(dir, "close.go"), "utf8"), "package x // chưa commit\n");
+
+  const [anchored] = await runBranch({ branch: sourceBranch({ ...deps, locate: gitLocator }), incident, messages: [msg("stack close.go:2")], project: "p1", now: NOW });
+  assert.equal(anchored!.status, "success");
+  assert.match(anchored!.excerpt, /Lịch sử close\.go:2[\s\S]*Sửa gần nhất: [0-9a-f]{7}/);
+
+  let searched = false;
+  const [pinFailed] = await runBranch({ branch: sourceBranch({ ...deps, pin: async () => { throw new Error("main ref missing"); }, search: async () => (searched = true, "model") }), incident, messages: [msg("ERR_CONV_CLOSED")], project: "p1", now: NOW });
+  assert.notEqual(pinFailed!.status, "success");
+  assert.equal(searched, false, "không rơi về working tree khi pin ref lỗi");
 });

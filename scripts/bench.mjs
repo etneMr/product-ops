@@ -79,6 +79,11 @@ async function runPlanModel(agent, body, flags, values) {
   return true;
 }
 
+if (process.argv[2] === "trace") {
+  await import("./trace-bench.mjs");
+  process.exit(process.exitCode ?? 0);
+}
+
 const agent = process.argv[2]?.trim() ?? "";
 if (agent === "" || agent === "--help" || agent === "-h") usage();
 if (!AGENTS.has(agent)) {

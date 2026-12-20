@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { inDeploy, parseCommits, traceRegion, verifyCommits } from "./history";
+
+const base = { GIT_AUTHOR_NAME: "Dev A", GIT_AUTHOR_EMAIL: "a@example.com", GIT_COMMITTER_NAME: "Dev A", GIT_COMMITTER_EMAIL: "a@example.com" };
+function commit(repo: string, msg: string, date: string): string {
+  execFileSync("git", ["-C", repo, "commit", "-qam", msg], { env: { ...process.env, ...base, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } });
+  return execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+}
+
+function fixture() {
+  const repo = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "hist-"))), "r");
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const f = path.join(repo, "close.go");
+  writeFileSync(f, "package x\n\nfunc Close(c Conv) error {\n\tif c.Status == 3 {\n\t\treturn ErrClosed\n\t}\n\treturn nil\n}\n");
+  execFileSync("git", ["-C", repo, "add", "."]);
+  const c1 = commit(repo, "feat: block closed conv (#12)", "2026-10-01T10:00:00Z");
+  writeFileSync(f, "package x\n\nfunc Close(c Conv) error {\n    if c.Status == 3 {\n        return ErrClosed\n    }\n    return nil\n}\n");
+  const c2 = commit(repo, "chore: reformat", "2026-11-01T10:00:00Z");
+  writeFileSync(f, "package x\n\nfunc Close(c Conv) error {\n    if c.Status == 3 {\n        return ErrClosed\n    }\n    log()\n    return nil\n}\n");
+  const c3 = commit(repo, "fix: add log !77", "2026-12-10T10:00:00Z");
+  return { repo, c1, c2, c3 };
+}
+
+test("traceRegion: pickaxe ra commit đưa vào, blame -w bỏ qua commit chỉ format", async () => {
+  const { repo, c1 } = fixture();
+  const h = await traceRegion(repo, { file: "close.go", line: 5, needle: "ErrClosed", reportedAt: new Date("2026-12-12T00:00:00Z") });
+  assert.equal(h.introducedBy?.sha, c1);
+  assert.equal(h.introducedBy?.pr, "12");
+  assert.equal(h.lastChangedBy?.sha, c1, "blame -w không dừng ở commit reformat");
+  assert.equal(h.confidence, "commit-đưa-vào");
+  assert.deepEqual(h.windowCommits.map((c) => c.subject), ["fix: add log !77"]);
+  assert.equal(h.windowCommits[0]!.pr, "77");
+  assert.equal(h.inDeployRef, "unknown");
+});
+
+test("traceRegion: chỉ có blame thì ghi nghi vấn; không lộ email", async () => {
+  const { repo } = fixture();
+  const h = await traceRegion(repo, { file: "close.go", line: 6 });
+  assert.equal(h.confidence, "nghi-vấn");
+  assert.ok(!JSON.stringify(h).includes("example.com"));
+});
+
+test("inDeploy: yes/no/unknown theo deployRef", async () => {
+  const { repo, c1, c3 } = fixture();
+  execFileSync("git", ["-C", repo, "tag", "release-v1", c1]);
+  assert.equal(await inDeploy(repo, c1, "release-v1"), "yes");
+  assert.equal(await inDeploy(repo, c3, "release-v1"), "no");
+  assert.equal(await inDeploy(repo, c3, undefined), "unknown");
+  assert.equal(await inDeploy(repo, c3, "ref-khong-co"), "unknown");
+});
+
+test("parseCommits: bỏ dòng hỏng", () => {
+  assert.deepEqual(parseCommits("rác\n\n"), []);
+});
+
+test("verifyCommits: hash bịa chỉ gồm chữ hex vẫn bị đánh dấu", async () => {
+  const { repo } = fixture();
+  const checked = await verifyCommits("commit deadbee và abc1234", repo);
+  assert.equal(checked.text, "commit [không thấy commit: deadbee] và [không thấy commit: abc1234]");
+  assert.deepEqual(checked.missing, ["deadbee", "abc1234"]);
+});

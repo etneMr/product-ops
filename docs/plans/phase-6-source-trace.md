@@ -2,6 +2,15 @@
 
 > Soạn 2026-12-15, nhánh `phase-0-baseline`. Nối tiếp [phase-5-prep.md §8](phase-5-prep.md) (nhánh `source` + `source-search`).
 
+## 0. Quyết định 2026-12-17 (thay thế các phần cũ bên dưới nếu mâu thuẫn)
+
+- **Nguồn đọc:** clone sẵn ở `~/StackTechProjects` theo `repo-map.json` (BE đã đọc được qua `pick-repos.ts`; mục 1 "chưa khai repo BE" và "`extra: []` nên chưa đọc được BE" là lỗi thời). **Không** làm clone riêng `~/.product-ops/repos`, **không** token GitLab, **không** `fetch` ở phase này. Bước 0 và 1 cũ bỏ; bước 5 (GitLab API) hoãn.
+- **Ref mặc định:** `main` (nếu không có local `main` thì `origin/main`) cho mọi repo, kể cả `cs-helpcenter-rpc` (đang checkout `develop` nhưng có `origin/main`) và `wellytalk-monorepo` (đang checkout `stage`, có local `main`). Đọc bằng `git show`/`git grep <ref>`, không đọc working tree, không `checkout`. Provenance ghi `ref@sha7 + ngày commit`; ref có thể cũ hơn remote vì không fetch.
+- **Bản deploy:** chưa có mapping thật; `in_deploy_ref` = `unknown` (hoặc suy từ tag, ghi rõ là suy ra).
+- **FE bản mới chỉ là `wellytalk-monorepo`.** `wellytalk-frontend` không phải git repo, không nằm trong `repo-map.json`, bỏ.
+- **Bản cũ:** không cần BE cũ; `old-backend` và `ai-agent` ghi "thiếu source". Mục 7 đã chốt: câu 3 = không.
+- **Phạm vi lần này:** bước 2 (đọc theo ref), 3 (fingerprint + `git grep`), 4 (history) cùng `gitReadOnly` allowlist; sau đó 6, 8, 9. Hoãn: 5 (GitLab), 7 (FE↔BE) tới khi cần.
+
 ## 1. Mục tiêu và hiện trạng
 
 **Mục tiêu:** từ một báo lỗi (thread, ảnh, log, stack) trả ra: (a) file:dòng và điều kiện trong code sinh ra triệu chứng, ở **BE lẫn FE**; (b) **commit** đã đưa dòng/điều kiện đó vào (hoặc đổi nó gần nhất) và PR/tác giả/ngày; (c) code đó **đã ở bản deploy chưa**; (d) điều chưa xác minh. Tất cả read-only, mọi file/commit nêu ra đều được host kiểm có thật.
@@ -164,3 +173,43 @@ Thứ tự: 0 → 0b → 1 → 2 → 3 → 4 (đã dùng được), rồi 5–9.
 2. Production chạy tag `release-v*` mới nhất, hay xem theo GitLab environments? (hiện mới suy đoán)
 3. Hệ CS cũ có cần truy lỗi phía BE không? Nếu có thì clone BE đó.
 4. Log lấy qua [grafana-log-connector.md](grafana-log-connector.md); cần biết label Loki ứng với từng service để nối log → repo.
+
+## 8. Tiến độ (2026-12-17)
+
+Đã làm (trừ bước 5, hoãn vì cần token GitLab). Mã ở `bot/lib/source-trace/`, mỗi module có test.
+
+| Bước | Trạng thái | Ghi chú |
+| --- | --- | --- |
+| 0b | Xong | Bộ chọn không còn cắt cứng ở 3 repo. Nhánh source grep tất định theo mọi repo có căn cứ trong ngân sách 90 giây; model fallback có ngân sách riêng tối đa 3 lượt. |
+| 1 | Làm lại | `git.ts`: wrapper hai chế độ. `read` chỉ đọc; `work` thêm worktree/checkout/add/commit nhưng chỉ trong worktree dưới `workRoot`, nhánh mới phải là `product-ops/*`. `push`, `fetch`, `remote`, `config`, `--ext-diff` và `--textconv` bị chặn. `repo-agent.ts` chưa chuyển sang wrapper này. |
+| 2 | Xong | `pin.ts`: worktree detached tại `main` (hoặc `origin/main`) dưới `~/.product-ops/read-trees`; provenance ghi `ref@sha7 (ngày)`; không fetch. Pin lỗi làm evidence lỗi, không âm thầm đọc working tree. |
+| 3 | Xong | `fingerprint.ts`, `locate.ts`: git grep tất định, lần khóa i18n sang code; có kết quả thì không gọi model. File và số dòng đều được host kiểm ở cây đã ghim. |
+| 4 | Xong | `history.ts`: blame -w -M -C, pickaxe, cửa sổ 14 ngày, PR/MR từ subject, `in_deploy_ref` (unknown nếu không có deployRef), bỏ email, `verifyCommits`. |
+| 5 | Hoãn | GitLab API (commit → MR, deployments). |
+| 6 | Xong | `verifyCommits` nối vào câu trả lời của model trong nhánh `source`; mọi hash 7–40 ký tự hex đều được kiểm. Anchor từ stack/file cũng sinh lịch sử để đi vào mục truy vết của report. |
+| 7 | Xong | `route.ts`: URL → `proto-repo` (`google.api.http`) → `internal/logic/**/<rpc>_logic.go` → lời gọi `svcCtx.<X>Client.<Rpc>` sang service kế, tối đa 3 nhảy. Thử trên BE thật: `/cs/v1/agent/12` → `cs-agent-rpc.UpdateAgent` → `passport.*`. Phía FE dựa vào grep route literal. |
+| 8 | Xong | Báo cáo có mục `5b. Truy vết code` do máy dựng từ evidence (`PersonalReport.codeTrace`), model không viết số liệu git. Judge candidate thêm điểm `code` (vùng code khớp Kết luận, trừ một bậc nếu khẳng định "do commit X" mà chỉ nghi vấn). Chưa chạy `npm run candidate` để lấy số mới. |
+| 9 | Xong | `npm run bench -- trace <repo-id...> [--limit N]`; số liệu nối vào `cases/trace-bench/history.ndjson`. |
+
+Retest hardening 2026-12-17: `npm run validate` pass (chỉ warning credential local như trước), `npm run check` pass, `npm test` 224/224. Benchmark smoke 5 commit/repo: `cs-chat-rpc` ở chế độ `message+literal` đạt hit@file 4/4, top1 4/4, introducedBy 2/3; mẫu FE `wellytalk-monorepo` không có hit (0/2 mốc), được giữ trong lịch sử để không che điểm yếu của fingerprint trên mẫu nhỏ.
+
+### Số liệu benchmark đầu tiên (15 commit `fix` gần nhất mỗi repo, tại `main`)
+
+| repo | mốc từ | có mốc | hit@file | introducedBy khớp |
+| --- | --- | --- | --- | --- |
+| cs-chat-rpc | message | 0/15 | - | - |
+| cs-chat-rpc | message+literal | 8/15 | 8/8 | 3/7 |
+| cs-agent-rpc | message | 0/15 | - | - |
+| cs-agent-rpc | message+literal | 5/15 | 5/5 | 4/5 |
+
+Đọc đúng các số này:
+
+- Message của commit fix là văn xuôi, không có chuỗi lỗi, mã lỗi hay route, nên fingerprint không rút được mốc nào (0/15). Điểm yếu thật hay chỉ do nguồn thử? Chưa biết: lời báo của người dùng khác message của dev.
+- Lượt `message+literal` thêm chuỗi nằm trong dòng bị fix xóa. Nó lấy từ chính diff nên `hit@file` gần như tất yếu đúng; chỉ dùng để kiểm cơ chế (grep, blame, pickaxe chạy đúng), không phải đo chất lượng. Con số đáng nhìn là tỉ lệ có mốc (33–53%) và `introducedBy` khớp.
+- Mẫu nhỏ (15 ca, 2 repo). `introducedBy` lệch ở những ca dòng bị fix xóa đã đổi nhiều lần: pickaxe cho commit cũ nhất chạm chuỗi, mà "dòng bị xóa" lấy đến commit cũ nhất, hai bên có thể lệch.
+
+### Còn mở
+
+- Mốc tìm cho báo lỗi thật (có ảnh, log): chạy `npm run candidate` và xem `code` có tăng không.
+- Bản deploy: vẫn `unknown` cho tới khi có token GitLab hoặc quy ước tag `release-v*`.
+- `repo-agent.ts` vẫn gọi `git` trực tiếp (kể cả `fetch`); chuyển sang `runGit(..., {mode: "work"})` là việc riêng.

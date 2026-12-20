@@ -92,6 +92,7 @@ test("source branch finds the file named in a stack frame inside a real git repo
   assert.equal(hits.length, 1);
   assert.equal(hits[0].file, "src/pay/charge.ts");
   assert.match(hits[0].text, /line 42/);
+  assert.equal(await gitLocator(dir, { file: "/app/src/pay/charge.ts", line: 999 }).then((h) => h.length), 0, "dòng ngoài file không thành evidence");
   assert.equal(await gitLocator(dir, { file: "nope/missing.ts", line: 1 }).then((h) => h.length), 0);
   // A repo path that is not a repository fails; the coordinator turns that into evidence.
   await assert.rejects(() => gitLocator(mkdtempSync(path.join(tmpdir(), "p3-empty-")), { file: "a/b.ts" }));

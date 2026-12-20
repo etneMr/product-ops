@@ -1,5 +1,6 @@
 import type { EvidenceItem, PersonalReport } from "../contracts";
 import type { IncidentStore } from "../incident-store";
+import { codeTraceLines } from "../source-trace/report";
 import { draftReport, judgeReport } from "./draft";
 import { gateReport } from "./claim-gate";
 import type { ReportModel } from "./types";
@@ -58,6 +59,7 @@ export async function produceReport(incidentId: string, deps: { store: IncidentS
         missing: gated.body.missing,
         hypotheses: gated.body.hypotheses,
         codeAreas: gated.body.codeAreas,
+        codeTrace: codeTraceLines(list),
         nextAction: gated.body.nextAction,
         approvalActions: gated.body.approvalActions,
         refs: {

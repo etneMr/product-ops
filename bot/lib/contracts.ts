@@ -181,6 +181,8 @@ export const PersonalReport = z.object({
   missing: z.array(z.string()),
   hypotheses: z.array(Hypothesis),
   codeAreas: z.array(z.string()),
+  /** Do host dựng từ evidence source (commit, PR, độ tin cậy, đã deploy chưa); model không viết. */
+  codeTrace: z.array(z.string()).optional(),
   nextAction: z.string(),
   approvalActions: z.array(z.string()),
   refs: MessageRefs,

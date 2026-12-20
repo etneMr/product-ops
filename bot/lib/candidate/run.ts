@@ -39,7 +39,7 @@ export type ActualResult = {
   project?: string;
   state?: string;
   evidence: { id: string; type: EvidenceItem["type"]; status: EvidenceItem["status"]; source: string; excerpt: string; provenance: string }[];
-  report?: Pick<PersonalReport, "summary" | "facts" | "missing" | "hypotheses" | "codeAreas" | "nextAction" | "approvalActions">;
+  report?: Pick<PersonalReport, "summary" | "facts" | "missing" | "hypotheses" | "codeAreas" | "codeTrace" | "nextAction" | "approvalActions">;
   reportBlocked?: string[];
 };
 
@@ -133,7 +133,7 @@ export async function runBlind(c: CandidateCase, deps: RunDeps): Promise<ActualR
     const produced = await produceReport(incidentId, { store, model: deps.reportModel, log });
     if (produced.status === "ready") {
       const r = produced.report;
-      result.report = { summary: r.summary, facts: r.facts, missing: r.missing, hypotheses: r.hypotheses, codeAreas: r.codeAreas, nextAction: r.nextAction, approvalActions: r.approvalActions };
+      result.report = { summary: r.summary, facts: r.facts, missing: r.missing, hypotheses: r.hypotheses, codeAreas: r.codeAreas, codeTrace: r.codeTrace, nextAction: r.nextAction, approvalActions: r.approvalActions };
     } else {
       result.reportBlocked = produced.status === "blocked" ? produced.reasons : [produced.reason];
     }

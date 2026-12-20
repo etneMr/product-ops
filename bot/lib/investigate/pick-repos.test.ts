@@ -9,8 +9,8 @@ const map: RepoMap = {
   repos: ["a", "b", "c", "d"].map((id) => ({ id, system: "new", path: `/r/${id}`, about: id })),
 };
 
-test("acceptPicks keeps only mapped ids, in order, at most three", () => {
-  assert.deepEqual(acceptPicks('ok {"repos":["c","nope","a","c","b","d"],"confidence":0.9}', map).map((r) => r.id), ["c", "a", "b"]);
+test("acceptPicks keeps every mapped id in order; the source branch owns the time/model budget", () => {
+  assert.deepEqual(acceptPicks('ok {"repos":["c","nope","a","c","b","d"],"confidence":0.9}', map).map((r) => r.id), ["c", "a", "b", "d"]);
   assert.deepEqual(acceptPicks('{"repos":["a"],"confidence":0.2}', map), []);
   assert.deepEqual(acceptPicks("không biết", map), []);
 });

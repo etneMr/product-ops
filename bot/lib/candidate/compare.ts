@@ -8,7 +8,7 @@ import type { ActualResult } from "./run";
 /** 2 = đúng, 1 = một phần, 0 = sai, null = owner không nêu nên không chấm. */
 export type Mark = 0 | 1 | 2 | null;
 export type Comparison = {
-  marks: { type: Mark; repo: Mark; prd: Mark; cause: Mark; action: Mark };
+  marks: { type: Mark; repo: Mark; prd: Mark; cause: Mark; code: Mark; action: Mark };
   notes: Record<string, string>;
   /** Branches the owner says he used (`Cách tìm`) that produced no usable evidence here. */
   missingBranches: string[];
@@ -55,6 +55,7 @@ const Judgement = z.object({
   cause: z.number().int().min(0).max(2),
   action: z.number().int().min(0).max(2),
   prd: z.number().int().min(0).max(2).nullable().default(null),
+  code: z.number().int().min(0).max(2).nullable().default(null),
   deviation: z.string().max(900),
   notes: z.object({ type: z.string().max(300).default(""), cause: z.string().max(400).default(""), action: z.string().max(300).default("") }).default({ type: "", cause: "", action: "" }),
 });
@@ -66,8 +67,9 @@ const JUDGE_SYSTEM = [
   "- cause: nguyên nhân hoặc câu trả lời trong Kết luận của owner có nằm trong kết quả không. Đúng vùng code nhưng sai nguyên nhân là 1. Chỉ nêu triệu chứng lại là 0.",
   "- action: việc nên làm tiếp có cùng hướng với Hành động của owner không (nếu owner không nêu Hành động, trả 1 và nói 'không có chuẩn').",
   "- prd: chỉ chấm khi owner nêu PRD bằng chữ (không phải mã số): kết quả có nhắc đúng PRD/tính năng đó không; không thì null.",
+  "- code: chỉ chấm khi Kết luận của owner nêu một vùng code, file, hàm hoặc commit cụ thể: \"vùng code\", \"Truy vết code\" và source của kết quả có trỏ đúng chỗ đó không (đúng file/hàm = 2, cùng module nhưng khác chỗ = 1, không trỏ hoặc trỏ sai = 0); không thì null. Khẳng định \"do commit X\" mà độ tin cậy chỉ là nghi-vấn thì trừ một bậc.",
   "deviation: 1–3 câu nói điểm lệch quan trọng nhất và hệ thống thiếu gì để đúng (ví dụ: không đọc ảnh, không thấy ticket, đọc sai repo). Không khen.",
-  'Trả đúng một JSON: {"type":0-2,"cause":0-2,"action":0-2,"prd":0-2|null,"deviation":"","notes":{"type":"","cause":"","action":""}}',
+  'Trả đúng một JSON: {"type":0-2,"cause":0-2,"action":0-2,"prd":0-2|null,"code":0-2|null,"deviation":"","notes":{"type":"","cause":"","action":""}}',
 ].join("\n");
 
 function actualDigest(a: ActualResult): string {
@@ -82,6 +84,7 @@ function actualDigest(a: ActualResult): string {
       ...r.facts.map((f) => `fact: ${f.text}`),
       ...r.hypotheses.map((h) => `giả thuyết (${Math.round(h.confidence * 100)}%): ${h.text}`),
       `vùng code: ${r.codeAreas.join("; ") || "-"}`,
+      ...(r.codeTrace?.length ? [`truy vết code:\n${r.codeTrace.join("\n")}`] : []),
       `việc nên làm: ${r.nextAction}`,
       `thiếu: ${r.missing.join("; ") || "-"}`,
     ] : [`không có báo cáo${a.reportBlocked ? `: ${a.reportBlocked.join("; ")}` : ""}`]),
@@ -104,6 +107,7 @@ export async function compare(expected: Conclusion, actual: ActualResult, deps: 
       repo: compareRepo(expected.repo, deps.repoNames),
       prd: prdById ?? (expected.prd ? (j.prd as Mark) : null),
       cause: j.cause as Mark,
+      code: expected.conclusion && j.code !== null ? (j.code as Mark) : null,
       action: expected.action ? (j.action as Mark) : null,
     },
     notes: Object.fromEntries(Object.entries(j.notes).filter(([, v]) => v)),

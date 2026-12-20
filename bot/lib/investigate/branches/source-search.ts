@@ -1,9 +1,10 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { EvidenceItem, IncomingMessage } from "../../contracts";
 import { redactSecrets, stripRich } from "../redact";
 
-export type SearchRepo = { id: string; path: string; about?: string };
+/** `ref` có khi repo đã được ghim ở một commit (vd `main@a1b2c3d (2026-12-17)`); `path` khi đó là worktree tại commit đó. */
+export type SearchRepo = { id: string; path: string; about?: string; ref?: string };
 
 /** Read-only search of one repository for the code behind a symptom. Returns plain text. */
 export type SymptomSearch = (repo: SearchRepo, brief: string) => Promise<string>;
@@ -36,10 +37,21 @@ export function searchBrief(messages: readonly IncomingMessage[], evidence: read
 export function verifyPaths(text: string, repoPath: string): { text: string; missing: string[] } {
   const missing: string[] = [];
   const re = new RegExp(`(?<![\\w./@-])((?:[\\w@.-]+/)*[\\w@.-]+\\.${CODE_EXT})((?::\\d+(?:-\\d+)?)?)(?![\\w])`, "g");
-  const out = text.replace(re, (whole, file: string) => {
+  const out = text.replace(re, (whole, file: string, suffix: string) => {
     const full = path.resolve(repoPath, file);
     if (path.relative(repoPath, full).startsWith("..")) return whole;
-    if (existsSync(full)) return whole;
+    if (existsSync(full)) {
+      const range = /^:(\d+)(?:-(\d+))?$/.exec(suffix);
+      if (!range) return whole;
+      const content = readFileSync(full, "utf8");
+      const lines = content === "" ? 0 : content.split(/\r?\n/).length - (/\r?\n$/.test(content) ? 1 : 0);
+      const from = Number(range[1]);
+      const to = Number(range[2] ?? range[1]);
+      if (from >= 1 && to >= from && to <= lines) return whole;
+      const claim = `${file}${suffix}`;
+      missing.push(claim);
+      return `[không thấy dòng: ${claim}]`;
+    }
     if (!file.includes("/")) return whole; // a bare name may be a library or a mention, only paths are checked
     missing.push(file);
     return `[không thấy file: ${file}]`;
