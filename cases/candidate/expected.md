@@ -1,0 +1,52 @@
+# Candidate: kết luận của owner (đáp án)
+
+Nhóm candidate: `oc_49e1caa66324d8c6409364da78a3110c`. Chạy:
+
+    npm run candidate -- --chat oc_49e1caa66324d8c6409364da78a3110c --expect-file cases/candidate/expected.md
+
+Mỗi case là một heading `## om_xxx — mô tả ngắn`, gắn đúng tin forward đó trong nhóm (không phụ thuộc thứ tự).
+Case không forward vào nhóm dùng `## om_local_<tên>` và có dòng `Tin gốc:`. Pipeline chỉ thấy đúng đoạn text đó
+(không ảnh, không file, không thread). Ngoài `Tin gốc`, pipeline không bao giờ thấy phần nào của file này.
+Các dòng: `Loại`, `Repo`, `PRD`, `Kết luận` (bắt buộc), `Hành động`, `Cách tìm`.
+
+## om_x100b7d021ebae8a0fe9d3d435ea4db2 — HL8 cid 3036 "ranswin" đóng chat · log Grafana, đúng thiết kế
+Loại: đúng thiết kế
+Repo: không có
+PRD: không có
+Kết luận: Chat cid 3036 do agent ID 1980, người đang được gán chat, đóng lúc 16:51 ngày 12-14 (GMT+8). Dòng thông báo đóng chat hiện tên hiển thị của tài khoản đó trên website này, nên "ranswin" chính là tên đang đặt cho agent 1980.
+Hành động: hướng dẫn khách (hỏi khách lúc đó agent nào đang xử lý chat này, tài khoản đó mang tên ranswin)
+Cách tìm: Soi log Grafana → Kết luận
+
+## om_x100b7d021f9440a8fe5ed1846f12ce2 — Nguyệt Cầm đóng 2 chat cùng lúc · log + source FE workbench, bug
+Loại: bug
+Repo: wellytalk-monorepo
+PRD: không có
+Kết luận: Log ghi 2 request đóng chat riêng biệt, cách nhau 0.35s: nguyenth89 trước, bonyeu sau. Khi đóng chat bằng nút X ở trên cùng, workbench nhảy sang chat kế tiếp trong lúc popup xác nhận còn đang mờ dần, nên chỉ cần click hoặc Enter thêm một lần là chat kế tiếp cũng bị đóng.
+Hành động: cần sửa
+Cách tìm: Đọc Grafana → Xác định đúng lỗi → Kiểm tra source FE → Tìm điểm gây bug → Kết luận
+
+## om_x100b7d0219d454b0fe79193c9f8b020 — mũi tên cuộn xuống không ẩn khi mở bàn phím · video + source FE visitor, bug
+Loại: bug
+Repo: wellytalk-monorepo
+PRD: không có
+Kết luận: Khi bàn phím đang mở và danh sách tin nhắn đã cuộn xuống cuối, nút mũi tên cuộn xuống vẫn không tự ẩn. Vì đã ở cuối rồi nên bấm vào nó không có tác dụng gì.
+Hành động: cần sửa
+Cách tìm: Xem video, đoán là bug FE → Lọc repo có khả năng liên quan → In-app embed thuộc trang visitor → Đọc source visitor → Tìm hook gây bug → Kết luận
+
+## om_local_draft_switch — mất text đang soạn khi chuyển hội thoại · đúng thiết kế theo PRD
+Tin gốc: In the new version, if you type a message but don't send it, the text will disappear when you switch to another chat window and come back. This needs to be fixed.
+Loại: đúng thiết kế
+Repo: wellytalk-monorepo
+PRD: PRD tái cấu trúc (chỉ yêu cầu giữ nháp khi chuyển giữa Note và Message)
+Kết luận: Text chưa gửi bị xóa khi chuyển sang hội thoại khác rồi quay lại; chỉ chuyển tab trình duyệt thì không mất. Bản mới hiện không lưu nháp theo hội thoại, đúng thiết kế: PRD tái cấu trúc chỉ quy định giữ nháp khi chuyển giữa Note và Message. Bản cũ 2.10.9 có tự lưu nháp khi chuyển hội thoại.
+Hành động: (suy ra) báo PM: muốn giữ nháp như 2.10.9 thì phải bổ sung yêu cầu vào PRD
+Cách tìm: Đọc tin: hành vi composer, không có cid/log → Không cần Grafana → Đọc PRD tái cấu trúc phần giữ nháp: chỉ có chuyển Note ↔ Message → Kiểm tra source FE workbench: composer mount theo hội thoại (`ConversationPanel.tsx` key `composer-${conversationId}`), nháp chỉ được stash khi đổi Note/Message (`ChatComposer.tsx` quanh dòng 303), không lưu theo hội thoại → Đối chiếu bản cũ 2.10.9 có tự lưu nháp → Kết luận đúng thiết kế, khác bản cũ
+
+## om_local_assign_blank — sau khi hệ thống gán chat, agent không thấy tin khách và ô trả lời · cid 2130816563169955840 · bug FE
+Tin gốc: The customer reported that sometimes, after the system assigns a chat to an agent, the visitor's messages and the reply box don't show up. The agent has to refresh the page before they can reply. This can delay replies. please look into it and fix the issue? 会话ID：2130816563169955840
+Loại: bug
+Repo: wellytalk-monorepo
+PRD: không có
+Kết luận: Nguyên nhân là race, không phải lỗi mạng: sự kiện assign hoặc tin chào đến đúng lúc agent đang mở chat, handler của nó bỏ detail đã lưu thay vì merge/refresh (route mirror bị trễ). Query detail đã ở trạng thái "loaded" (staleTime: Infinity) nên không bao giờ refetch: header trống, ô trả lời bị khóa cho tới khi reload. Retry trong MR hiện tại không xử lý được ca này.
+Hành động: cần sửa (retry trong MR hiện tại chưa đủ)
+Cách tìm: Đọc tin, lấy cid 2130816563169955840 → Kiểm tra source BE (sự kiện assign, tin chào) và source FE workbench (handler realtime nhóm reassign gọi `clearDetail` khi route mirror chưa kịp cập nhật; query detail `staleTime: Infinity` không refetch) → Đưa ra giả thuyết race → Chạy reproduce thật để chứng minh giả thuyết → Kết luận

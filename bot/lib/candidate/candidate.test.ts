@@ -3,7 +3,7 @@ import test from "node:test";
 import type { LarkRawMessage } from "../lark-normalize";
 import type { Branch } from "../investigate/branch";
 import { aggregate, comparePrd, compareRepo, missingBranches } from "./compare";
-import { assertBlind, extractCases, parseConclusion } from "./parse";
+import { assertBlind, bindExpectations, extractCases, parseConclusion } from "./parse";
 import { runBlind } from "./run";
 
 const REPLY = `Loại: bug
@@ -58,7 +58,7 @@ test("compare helpers: repo, PRD id and missing evidence branches", () => {
   assert.deepEqual(missingBranches("PRD → Meegle → BE → FE", [ev("lark", "success"), ev("source", "success")]), ["prd"]);
   assert.deepEqual(missingBranches("đọc ảnh rồi xem log", [ev("image", "missing"), ev("log", "success")]), ["image"]);
   assert.deepEqual(missingBranches(undefined, []), []);
-  const agg = aggregate([{ marks: { type: 2, repo: null, prd: 0, cause: 1, action: 2 }, notes: {}, missingBranches: ["image"], deviation: "" }]);
+  const agg = aggregate([{ marks: { type: 2, repo: null, prd: 0, cause: 1, code: null, action: 2 }, notes: {}, missingBranches: ["image"], deviation: "" }]);
   assert.deepEqual(agg.byField.cause, { graded: 1, right: 0, partial: 1, wrong: 0 });
   assert.equal(agg.byField.repo, undefined);
   assert.deepEqual(agg.missingBranches, { image: 1 });
@@ -90,4 +90,19 @@ test("runBlind: the model and the branches never see the expected conclusion; a 
   assert.equal(result.mode, "forced");
   assert.equal(result.project, "proj_a");
   assert.ok(result.report?.summary.includes("Welcome"), JSON.stringify(result));
+});
+
+test("bindExpectations binds `## om_xxx` blocks by id, falls back to position for the rest, and rejects unknown ids", () => {
+  const fwd = (id: string): LarkRawMessage => ({ message_id: id, msg_type: "merge_forward", content: `forward ${id}`, thread_replies: [] }) as LarkRawMessage;
+  const msgs = [fwd("om_a"), fwd("om_b"), fwd("om_c"), fwd("om_d")];
+  const text = "# t\n\n## om_a — một\nKết luận: A đúng thiết kế\n\n## không id\nKet luan: cuối cùng\n\n## om_b\nLoại: bug\n";
+  const cases = bindExpectations(text, msgs);
+  assert.deepEqual(cases.map((c) => [c.messageId, c.expected.conclusion]), [["om_a", "A đúng thiết kế"], ["om_d", "cuối cùng"]]);
+  assert.equal("thread_replies" in cases[0]!.forward, false);
+  assert.throws(() => bindExpectations("## om_zzz\nKết luận: x\n", msgs), /om_zzz/);
+  const local = bindExpectations("## om_local_draft — nháp\nTin gốc: text disappears\nwhen switching\nLoại: bug\nKết luận: mất nháp\n", msgs);
+  assert.equal(local[0]!.messageId, "om_local_draft");
+  assert.equal(local[0]!.forward.content, "text disappears\nwhen switching");
+  assert.equal(local[0]!.expected.conclusion, "mất nháp");
+  assert.throws(() => bindExpectations("## om_local_x\nKết luận: y\n", msgs), /Tin gốc/);
 });

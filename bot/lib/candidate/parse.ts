@@ -84,6 +84,53 @@ export function extractCases(messages: readonly LarkRawMessage[]): CandidateCase
 }
 
 /**
+ * Conclusions kept in a file. A `## om_xxx …` heading binds its block to that forward; blocks without an id
+ * fall back to the old rule (block i answers the i-th of the latest N unbound forwards, oldest first).
+ * Throws on an id that is not a forward in the chat, so a typo never silently drops a case.
+ * `## om_local_xxx` is a case that was never forwarded: its `Tin gốc:` text (up to the first field line) becomes
+ * a text-only message, so it has no images, files or thread for the branches to read.
+ */
+function localSource(block: string): string | undefined {
+  const lines = block.split(/\r?\n/);
+  const start = lines.findIndex((l) => /^\s*tin goc\s*[:：]/i.test(foldAccents(l)));
+  if (start < 0) return undefined;
+  const out = [lines[start]!.replace(/^[^:：]*[:：]\s*/, "")];
+  for (const l of lines.slice(start + 1)) {
+    if (LINE.test(foldAccents(l))) break;
+    out.push(l);
+  }
+  return out.join("\n").trim() || undefined;
+}
+
+export function bindExpectations(text: string, messages: readonly LarkRawMessage[]): CandidateCase[] {
+  const forwards = messages.filter((m) => m.msg_type === "merge_forward" && m.message_id && !(m.root_id && m.root_id !== m.message_id));
+  const byId = new Map(forwards.map((m) => [m.message_id as string, m]));
+  const blocks = text.split(/^(?=## )/m).filter((b) => b.startsWith("## ")).flatMap((b) => {
+    const c = parseConclusion(b.slice(b.indexOf("\n") + 1));
+    return c ? [{ id: /^## .*?\b(om_[A-Za-z0-9_]+)/.exec(b)?.[1], c, source: localSource(b) }] : [];
+  });
+  for (const b of blocks) {
+    if (!b.id?.startsWith("om_local_")) continue;
+    if (!b.source) throw new Error(`file expect: ${b.id} thiếu dòng "Tin gốc:"`);
+    byId.set(b.id, { message_id: b.id, msg_type: "text", content: b.source, create_time: String(Date.now()), sender: { name: "", sender_type: "user" } });
+  }
+  for (const b of blocks) if (b.id && !byId.has(b.id)) throw new Error(`file expect: ${b.id} không phải tin forward trong nhóm`);
+  const bound = new Set(blocks.flatMap((b) => (b.id ? [b.id] : [])));
+  const loose = blocks.filter((b) => !b.id);
+  const unbound = forwards.filter((m) => !bound.has(m.message_id as string));
+  const rest = loose.length ? unbound.slice(-loose.length) : [];
+  const strip = (m: LarkRawMessage) => {
+    const { thread_replies: _r, thread_has_more: _h, thread_replies_error: _e, ...forward } = m;
+    return forward;
+  };
+  let li = 0;
+  return blocks.flatMap((b) => {
+    const m = b.id ? byId.get(b.id) : rest[li++];
+    return m ? [{ messageId: m.message_id as string, forward: strip(m), expected: b.c, conclusionMessageIds: [] }] : [];
+  });
+}
+
+/**
  * The run must be blind. Throws when the forward itself already carries the expected conclusion
  * (the owner pasted it into the forward), because then the "result" would only be a copy.
  */

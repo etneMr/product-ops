@@ -3,6 +3,7 @@ import path from "node:path";
 import { loadChatProjects, projectsForChat } from "../chat-projects";
 import { projectResolver } from "../investigate/resolve-project";
 import { createAdapters, gitLocator } from "../investigate/adapters";
+import { pinRepo } from "../source-trace/pin";
 import { claudeImageDescriber, claudeSourceSearcher, claudeVideoDescriber, larkImageDownloader, larkVideoDownloader, swiftFrameExtractor } from "../investigate/image-reader";
 import { combineReaders, createGrafanaReader, createMeegleReader } from "../meegle-reader";
 import { planReportModel } from "../report/runtime";
@@ -11,7 +12,7 @@ import { loadRpcMethods, logQueryPicker } from "../investigate/pick-log-query";
 import { loadRepoMap, repoPicker } from "../investigate/pick-repos";
 import { planTriageModel } from "../triage";
 import { aggregate, compare, type Comparison } from "./compare";
-import { extractCases, parseConclusion, type CandidateCase } from "./parse";
+import { bindExpectations, extractCases, type CandidateCase } from "./parse";
 import { readChat } from "./read";
 import { runBlind, type ActualResult } from "./run";
 
@@ -59,13 +60,8 @@ export async function runCandidateCli(argv: string[]): Promise<number> {
     }
   }
   if (o.expectFile) {
-    // Conclusions kept in a file instead of replies: block i answers the i-th of the latest N forwards (oldest first).
-    const blocks = readFileSync(o.expectFile, "utf8").split(/^## .*$/m).slice(1).flatMap((b) => parseConclusion(b) ?? []);
-    const forwards = all.filter((m) => m.msg_type === "merge_forward" && m.message_id && !(m.root_id && m.root_id !== m.message_id)).slice(-blocks.length);
-    cases = forwards.map((m, i) => {
-      const { thread_replies: _r, thread_has_more: _h, thread_replies_error: _e, ...forward } = m;
-      return { messageId: m.message_id as string, forward, expected: blocks[i]!, conclusionMessageIds: [] };
-    });
+    // Conclusions kept in a file instead of replies; `## om_xxx` headings bind by id.
+    cases = bindExpectations(readFileSync(o.expectFile, "utf8"), all);
   }
   if (o.only.length) cases = cases.filter((c) => o.only.includes(c.messageId));
   if (o.limit > 0) cases = cases.slice(0, o.limit);
@@ -89,6 +85,8 @@ export async function runCandidateCli(argv: string[]): Promise<number> {
     source: {
       repoPath: async (p) => byId.get(p)?.path,
       locate: gitLocator,
+      pin: (r) => pinRepo(r),
+      repoByName: async (id) => loadRepoMap()?.repos.find((r) => r.id === id),
       search: claudeSourceSearcher(),
       extraRepos: async () => loadSourceRepos(),
       pickRepos: repoPicker(triage),
