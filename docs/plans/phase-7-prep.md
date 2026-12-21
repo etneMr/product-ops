@@ -136,4 +136,7 @@ server: `agent-sdk dev --port 3000` (đã có `npm run dev:agent`), bật bằng
 - `npm run dm`: server ở port 4310 với `LARK_DM_LISTEN=1`.
 - Đã chạy thật: listener `ready`, `feishu-websocket: connected`, đã biết owner. Chưa nhận DM thật nào lúc ghi.
 
+- `/start` (hoặc `/new`): host tăng số phiên của chat (`dm/epoch/<chat_id>`), token session thành `dm:<chat_id>:<phiên>`; không gọi model. Không tự reset theo ngày: owner chủ động mở phiên mới.
+- Tin tiến độ: khi lượt có bước thật (tool hoặc agent con), bot gửi một tin "Đang làm:" rồi **sửa tại chỗ** (`im +messages-edit`, tối đa mỗi 3s, tối đa 15 lần), dòng cuối "Xong sau Ns · N bước · token vào/cache/ra". Chuyện phiếm không có tin tiến độ. Agent con chỉ hiện ở mức "giao <tên>"; bước bên trong agent con chưa hiện.
+
 Chưa làm: đọc bù DM khi server tắt (event bus không giữ tin), ảnh/file trong DM, giới hạn repo `wellytalk-monorepo` cho `repo-agent` khi gọi từ DM.

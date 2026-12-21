@@ -1,6 +1,6 @@
 // Cửa vào DM: owner nhắn cho bot trong Lark, bot chạy phòng như tin trên web và trả lời trong đúng DM đó.
 // Host lo: nhận event, chỉ owner, dedupe theo message_id, nối session theo chat, gửi trả lời. Hiểu yêu cầu nằm ở prompt.
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { SendMessageFn } from "@grok/agent-sdk/channels";
 import type { HostKvApi } from "@grok/agent-sdk/kv";
@@ -185,12 +185,25 @@ async function onEvent(ev: DmEvent): Promise<void> {
   }
   s.status.handled += 1;
   log(`DM ${ev.messageId}: ${ev.content.replace(/\s+/g, " ").slice(0, 80)}`);
-  const session = await s.send(ev.content, { continuationToken: `dm:${ev.chatId}`, deliveryId: ev.messageId, admission: "coalesce" });
+  const sendDm = larkDmSender(s.owner!);
+
+  if (dmCommand(ev.content) === "start") {
+    const epoch = (await currentEpoch(ev.chatId)) + 1;
+    await s.kv?.put(epochKey(ev.chatId), epoch);
+    const r = await sendDm("Đã mở phiên mới. Các tin trước không còn trong ngữ cảnh của bot.", `dm-${ev.messageId}-0`);
+    log(`/start ở ${ev.chatId}: phiên ${epoch}${r.ok ? "" : `, gửi lỗi: ${r.error}`}`);
+    return;
+  }
+
+  const token = `dm:${ev.chatId}:${await currentEpoch(ev.chatId)}`;
+  const startedAt = Date.now();
+  const session = await s.send(ev.content, { continuationToken: token, deliveryId: ev.messageId, admission: "coalesce" });
   // A coalesced message joins the turn already running; that turn's answer is sent when it ends.
   if (session.coalesced) return;
+  const progress = watchProgress(session, ev.messageId, sendDm);
   const outcome = await session.waitForCompletion();
+  await progress.finish(outcome.status, Date.now() - startedAt);
   const text = outcome.status === "finished" ? outcome.result?.trim() || "(không có câu trả lời)" : `Lượt chạy ${outcome.status === "cancelled" ? "bị dừng" : "lỗi"}: ${outcome.errorMessage ?? outcome.errorCode ?? "không rõ"}`;
-  const sendDm = larkDmSender(s.owner!);
   const parts = splitReply(text);
   for (const [i, part] of parts.entries()) {
     const r = await sendDm(part, `dm-${ev.messageId}-${i}`);
@@ -200,4 +213,177 @@ async function onEvent(ev: DmEvent): Promise<void> {
     }
   }
   log(`đã trả lời ${ev.messageId} (${parts.length} tin, session ${session.id})`);
+}
+
+// ===== phiên DM =====
+
+const epochKey = (chatId: string) => `dm/epoch/${chatId}`;
+
+async function currentEpoch(chatId: string): Promise<number> {
+  const v = s.kv ? await s.kv.get(epochKey(chatId)) : undefined;
+  return typeof v === "number" && Number.isFinite(v) ? v : 0;
+}
+
+/** `/start` or `/new` opens a new session for this DM. Host-handled: no model turn. */
+export function dmCommand(text: string): "start" | undefined {
+  return /^\s*\/(start|new)\s*$/i.test(text) ? "start" : undefined;
+}
+
+// ===== tin tiến độ =====
+
+export type ProgressStep = { label: string; done: boolean; id?: string };
+export type ProgressState = { steps: ProgressStep[]; inputTokens: number; outputTokens: number; cacheReadTokens: number };
+
+/** Applies one session event to the progress state. Returns true when something visible changed. */
+export function applyProgressEvent(state: ProgressState, event: { type?: string; data?: unknown }): boolean {
+  const d = (event.data ?? {}) as Record<string, unknown>;
+  if (event.type === "subagent.called" && typeof d.name === "string") {
+    state.steps.push({ id: String(d.callId ?? ""), label: `giao ${d.name}${typeof d.description === "string" && d.description ? ` (${d.description})` : ""}`, done: false });
+    return true;
+  }
+  if (event.type === "subagent.completed") {
+    const step = state.steps.find((x) => x.id === String(d.callId ?? "") && !x.done);
+    if (step) step.done = true;
+    return Boolean(step);
+  }
+  if (event.type === "actions.requested" && Array.isArray(d.calls)) {
+    let changed = false;
+    for (const call of d.calls as Record<string, unknown>[]) {
+      const label = toolLabel(String(call.toolName ?? ""), (call.args ?? {}) as Record<string, unknown>);
+      if (!label) continue;
+      state.steps.push({ id: String(call.callId ?? ""), label, done: false });
+      changed = true;
+    }
+    return changed;
+  }
+  if (event.type === "action.result") {
+    const step = state.steps.find((x) => x.id === String(d.callId ?? "") && !x.done);
+    if (step) step.done = true;
+    return Boolean(step);
+  }
+  if (event.type === "model_call.completed") {
+    const u = (d.usage ?? {}) as Record<string, unknown>;
+    state.inputTokens += Number(u.inputTokens) || 0;
+    state.outputTokens += Number(u.outputTokens) || 0;
+    state.cacheReadTokens += Number(u.cacheReadTokens) || 0;
+  }
+  return false;
+}
+
+function toolLabel(name: string, args: Record<string, unknown>): string | undefined {
+  if (!name || name === "task") return undefined; // `task` shows up as subagent.called
+  if (name === "read" && typeof args.path === "string") {
+    const skill = /skills\/([^/]+)\//.exec(args.path)?.[1];
+    return skill ? `đọc skill ${skill}` : `đọc ${args.path.split("/").pop()}`;
+  }
+  const action = typeof args.action === "string" ? ` ${args.action}` : "";
+  return `${name}${action}`;
+}
+
+const fmtTokens = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+
+/** The single progress message, edited in place. Shows the last steps, not the whole list. */
+export function progressText(state: ProgressState, end?: { status: string; ms: number }, maxLines = 12): string {
+  const shown = state.steps.slice(-maxLines);
+  const hidden = state.steps.length - shown.length;
+  const lines = shown.map((x) => `${x.done ? "✓" : end ? "·" : "…"} ${x.label}`);
+  const head = end
+    ? `${end.status === "finished" ? "Xong" : end.status === "cancelled" ? "Dừng" : "Lỗi"} sau ${Math.round(end.ms / 1000)}s · ${state.steps.length} bước · token vào ${fmtTokens(state.inputTokens)} (cache ${fmtTokens(state.cacheReadTokens)}), ra ${fmtTokens(state.outputTokens)}`
+    : "Đang làm:";
+  return [head, ...(hidden > 0 ? [`(+${hidden} bước trước)`] : []), ...lines].join("\n");
+}
+
+const EDIT_EVERY_MS = 3_000;
+const MAX_EDITS = 15;
+
+/**
+ * Follows the session's events during one turn. The progress message is sent only once the turn takes a real
+ * step (a tool or a subagent), so small talk stays a single reply. Edits are throttled and capped.
+ */
+function watchProgress(session: { getEventStream(): Promise<ReadableStream<Uint8Array>> }, messageId: string, sendDm: ReturnType<typeof larkDmSender>) {
+  const state: ProgressState = { steps: [], inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
+  let progressId: string | undefined;
+  let edits = 0;
+  let lastEdit = 0;
+  let pending: NodeJS.Timeout | undefined;
+  let busy: Promise<void> = Promise.resolve();
+  let stopped = false;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+
+  const push = (final = false, end?: { status: string; ms: number }) => {
+    busy = busy.then(async () => {
+      if (state.steps.length === 0) return;
+      const text = progressText(state, end);
+      if (!progressId) {
+        const r = await sendDm(text, `dm-${messageId}-p`);
+        progressId = r.ok ? r.externalId : undefined;
+        lastEdit = Date.now();
+        return;
+      }
+      if (!final && edits >= MAX_EDITS - 1) return; // keep one edit for the final line
+      edits += 1;
+      lastEdit = Date.now();
+      const r = await editMessage(progressId, text);
+      if (!r.ok) log(`sửa tin tiến độ lỗi: ${r.error}`);
+    });
+    return busy;
+  };
+  const schedule = () => {
+    if (pending || stopped) return;
+    const wait = Math.max(0, EDIT_EVERY_MS - (Date.now() - lastEdit));
+    pending = setTimeout(() => {
+      pending = undefined;
+      void push();
+    }, wait);
+  };
+
+  const follow = (async () => {
+    try {
+      reader = (await session.getEventStream()).getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done || stopped) break;
+        buf += decoder.decode(value, { stream: true });
+        let nl: number;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line) continue;
+          let event: { type?: string; data?: unknown };
+          try {
+            event = JSON.parse(line) as { type?: string; data?: unknown };
+          } catch {
+            continue;
+          }
+          if (applyProgressEvent(state, event)) schedule();
+          if (event.type === "turn.completed" || event.type === "turn.failed" || event.type === "turn.cancelled") return;
+        }
+      }
+    } catch (error) {
+      if (!stopped) log(`không đọc được event của session: ${error instanceof Error ? error.message : error}`);
+    }
+  })();
+
+  return {
+    async finish(status: string, ms: number): Promise<void> {
+      // Let the stream drain the usage of the last model call before the final line.
+      await Promise.race([follow, new Promise((r) => setTimeout(r, 1_500))]);
+      stopped = true;
+      if (pending) clearTimeout(pending);
+      void reader?.cancel().catch(() => undefined);
+      await push(true, { status, ms });
+    },
+  };
+}
+
+function editMessage(messageId: string, text: string): Promise<{ ok: boolean; error?: string }> {
+  const bin = larkBin();
+  if (!bin) return Promise.resolve({ ok: false, error: "không thấy lark-cli" });
+  return new Promise((resolve) => {
+    execFile(bin, withLarkProfile(["im", "+messages-edit", "--as", "bot", "--message-id", messageId, "--text", text, "--format", "json"]), { timeout: 20_000, env: { ...process.env, LARKSUITE_CLI_NO_UPDATE_NOTIFIER: "1", LARKSUITE_CLI_NO_SKILLS_NOTIFIER: "1" } }, (error, stdout, stderr) => {
+      resolve(error ? { ok: false, error: redact(`${stderr} ${stdout}`).trim().slice(0, 200) || error.message } : { ok: true });
+    });
+  });
 }
