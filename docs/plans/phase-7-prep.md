@@ -74,3 +74,66 @@ Thứ tự: 1 → 2 → 3 (dùng được: chỉ tái hiện, không sửa) → 
 | Bước | Trạng thái | Ghi chú |
 | --- | --- | --- |
 | 1 | Xong | `bot/lib/repo-agent.ts`: mọi lệnh git của host đi qua `runGit` (worktree add ở chế độ `work`, còn lại ở chế độ `read`). Bỏ `fetch` và `remote get-url`. Nhánh `product-ops/<slug>-<id4>`; `incidentId` vào tên nhánh ở bước 2. Base mặc định `main`, không có thì `origin/main`; `base` dạng `ref@sha` (provenance của report) dựng worktree đúng commit đó. Có test trên repo tạm với remote không tới được. Lệnh `check` của repo vẫn chạy qua `/bin/sh`, và engine tự `git add/commit` bằng quyền của nó trong worktree: wrapper không bọc hai đường này. |
+
+## 9. Đổi hướng (2026-12-21): người dùng nhắn DM cho bot để giao việc
+
+Owner muốn thêm một **cửa vào thứ hai**: thay vì chỉ có "nghe group → report → owner bảo sửa", người dùng nhắn thẳng cho bot trong DM Lark để giao việc ("điều tra lỗi này", "tái hiện", "sửa"). Bot chạy như một server local có port, luôn sẵn sàng trả lời.
+
+### 9.1. Đã kiểm trên máy (2026-12-21)
+
+- `lark-cli` 1.0.100 có event bus: `lark-cli event consume im.message.receive_v1 --as bot` stream NDJSON mỗi tin người dùng gửi **cho bot** (`chat_type` `p2p`/`group`, `chat_id`, `message_id`, `sender_id`, `content` đã render sẵn, `create_time`). `--dry-run` báo cả ba điều kiện đều `ok`: credential bot, event đã bật trên console, scope `im:message.p2p_msg:readonly` đã cấp.
+- Khác với luồng hiện tại: `relay-runner.ts` **poll bằng user identity** mỗi 30 phút vì `im.message.receive_v1` chỉ dành cho bot. Ở luồng DM thì đúng là bot nhận, nên dùng được event realtime, không cần poll.
+- Gửi trả lời: `report/deliver.ts` đã gửi DM bằng `lark-cli im +messages-send --as bot --user-id <open_id> --idempotency-key …`.
+- SDK: channel `onStart` có `send(text, { continuationToken, deliveryId })` và `waitForCompletion()` trả `result`. Như vậy mỗi DM chat là một session, các tin sau nối tiếp cùng session.
+
+### 9.2. Thiết kế đề xuất
+
+```text
+lark-cli event consume im.message.receive_v1 --as bot   (process con, NDJSON)
+  -> channel `lark-dm` (bot/channels/lark-dm.ts, onStart)
+       host: chỉ nhận chat_type=p2p; sender nằm trong allowlist; dedupe theo message_id (kv)
+       -> send(prompt, { continuationToken: `dm:<chat_id>`, deliveryId: message_id, admission: "coalesce" })
+       -> waitForCompletion() -> result
+       -> lark-cli im +messages-send --as bot --chat-id <chat_id>   (trả lời đúng DM đó)
+server: `agent-sdk dev --port 3000` (đã có `npm run dev:agent`), bật bằng LARK_DM_LISTEN=1
+```
+
+| Phần | Ở đâu | Ghi chú |
+| --- | --- | --- |
+| Nhận tin | Host (`bot/lib/dm-listener.ts`) | Spawn `lark-cli event consume`, tự khởi động lại khi process con chết (backoff như `RETRY_DELAYS_MS`) |
+| Ai được giao việc | Host | Allowlist open_id (mặc định chỉ `LARK_OWNER_OPEN_ID`). Người khác nhận một câu từ chối cố định, không mở session |
+| Tin trong group | Host | Bỏ qua (`chat_type=group`). Luật Phase 5 "không reply group" giữ nguyên |
+| Idempotency | Host | `dm/seen/<message_id>` trong kv; event bus có thể giao lại |
+| Hiểu yêu cầu | Prompt | Cửa ngõ chạy phòng như tin web (`classify` → specialist). Lệnh "tái hiện"/"sửa" là route của prompt, không phân loại bằng TS (AGENTS.md) |
+| Gửi trả lời | Host | Chỉ gửi vào đúng `chat_id` p2p vừa nhận. `outbound-guard.ts` mở thêm đúng trường hợp này |
+| Ảnh/file trong DM | Sau | Lần đầu chỉ text; ảnh dùng lại `larkImageDownloader` ở bước sau |
+| Status | Channel route | `GET /lark-dm/status`: tiến trình con, tin gần nhất, lỗi |
+
+### 9.3. Ảnh hưởng tới các bước §4
+
+- Bước 2 ("lệnh DM gắn incident") đổi thành: **channel `lark-dm` + allowlist + dedupe + trả lời**. Lệnh không bắt buộc gắn incident: người dùng có thể giao việc mới hoàn toàn trong DM.
+- Bước 3–5 (tái hiện, sửa, báo kết quả) giữ nguyên, nhưng được gọi từ session DM qua `repo-agent`. Job chạy lâu thì bot trả "đã nhận, đang chạy" rồi DM kết quả khi xong.
+- Luồng nghe group cũ vẫn giữ, không đổi.
+
+### 9.4. Rủi ro
+
+- Server chạy trên máy owner: máy tắt hoặc ngủ thì bot im lặng. Event bus của lark-cli không giữ tin cũ quá lâu, nên khi khởi động lại phải đọc bù DM bằng `+chat-messages-list` theo `chat_id`.
+- Ai DM được bot là quyết định an ninh: bot có quyền sửa code cục bộ. Mặc định chỉ owner.
+- Nhiều tin liên tiếp trong lúc một lượt đang chạy: dùng `admission: "coalesce"`, không cắt ngang lượt đang chạy.
+
+### 9.5. Đã chốt với owner (2026-12-21)
+
+| Câu | Quyết định |
+| --- | --- |
+| Ai được giao việc | Chỉ owner (`LARK_OWNER_OPEN_ID`, không có thì user đang đăng nhập lark-cli). Người khác và tin group bị bỏ qua, **không trả lời**: bot vẫn chỉ DM owner |
+| Port | Port riêng `4310`, đổi bằng `PRODUCT_OPS_PORT`; không dùng `3000` vì dự án khác cũng dùng. Script báo lỗi nếu port bận. Nhận tin không cần port: lark-cli tự kết nối ra Lark qua websocket |
+| Phạm vi | Mở cả `repo-agent` ngay: session DM là phòng đầy đủ như tin trên web, gồm route `coding` |
+
+### 9.6. Đã làm (2026-12-21)
+
+- `bot/lib/dm-listener.ts`: spawn `lark-cli event consume im.message.receive_v1 --as bot`, tự chạy lại khi tiến trình con dừng (5s, 15s, 60s); chỉ nhận DM owner; dedupe `dm/seen/<message_id>`; mỗi chat DM là một session (`continuationToken` `dm:<chat_id>`, `admission` `coalesce`); trả lời bằng `larkDmSender` tới owner, cắt thành nhiều tin khi dài.
+- `bot/channels/lark-dm.ts`: bật khi `LARK_DM_LISTEN=1`; status ở `GET /product-ops/v1/channels/lark-dm/status`.
+- `npm run dm`: server ở port 4310 với `LARK_DM_LISTEN=1`.
+- Đã chạy thật: listener `ready`, `feishu-websocket: connected`, đã biết owner. Chưa nhận DM thật nào lúc ghi.
+
+Chưa làm: đọc bù DM khi server tắt (event bus không giữ tin), ảnh/file trong DM, giới hạn repo `wellytalk-monorepo` cho `repo-agent` khi gọi từ DM.

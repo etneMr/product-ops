@@ -22,7 +22,8 @@
     "claude-eval": "node scripts/with-env.mjs node scripts/claude-eval.mjs",
     "cases:triage": "node scripts/triage-cases.mjs",
     "listen": "node scripts/with-env.mjs node scripts/phase2-listen.mjs",
-    "candidate": "node scripts/with-env.mjs node scripts/candidate.mjs"
+    "candidate": "node scripts/with-env.mjs node scripts/candidate.mjs",
+    "dm": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs && node scripts/with-env.mjs node scripts/dm-serve.mjs"
   },
   "dependencies": {
     "@grok/agent-sdk": "^0.7.6",
