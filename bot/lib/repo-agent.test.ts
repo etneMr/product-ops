@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
-import { branchSlug, buildInvocation, chooseEngine, composePrompt, gates, parseConfig, parseOutput } from "./repo-agent";
+import { branchSlug, buildInvocation, chooseEngine, composePrompt, gates, parseConfig, parseOutput, prepareWorktree } from "./repo-agent";
 
 const config = parseConfig({
   default: "claude",
@@ -89,4 +93,38 @@ test("cổng host: sửa cần commit, cây sạch, đúng nhánh, check exit 0"
   assert.deepEqual(bad.filter((gate) => !gate.ok).map((gate) => gate.name), ["nhánh", "commit", "cây sạch", "kiểm tra"]);
   const assess = gates({ mode: "assess", branch: "coding/x-1", expectedBranch: "coding/x-1", commits: 1, dirty: [] });
   assert.equal(assess.find((gate) => gate.name === "không sửa")?.ok, false);
+});
+
+test("prepareWorktree: nhánh product-ops/*, không fetch, base mặc định main, base ref@sha dựng đúng commit đã ghim", async () => {
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "ra-home-")));
+  const repo = path.join(home, "repo");
+  const g = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" } }).trim();
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  g("commit", "-q", "--allow-empty", "-m", "one");
+  const first = g("rev-parse", "HEAD");
+  g("commit", "-q", "--allow-empty", "-m", "two");
+  // Remote giả không tới được: nếu còn fetch thì lệnh sẽ treo/lỗi, còn wrapper thì chặn hẳn.
+  g("remote", "add", "origin", "https://invalid.example/none.git");
+  const oldHome = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    const def = await prepareWorktree({ repoPath: repo, repoName: "repo", jobId: "ra_test0001", slug: "sua-loi" });
+    assert.equal(def.ok, true);
+    if (!def.ok) return;
+    assert.equal(def.branch, "product-ops/sua-loi-0001");
+    assert.equal(def.base, "main");
+    assert.equal(def.baseCommit, g("rev-parse", "main"));
+    assert.ok(def.dir.startsWith(path.join(home, ".product-ops", "repo-agent", "worktrees")));
+
+    const pin = await prepareWorktree({ repoPath: repo, repoName: "repo", jobId: "ra_test0002", slug: "sua-loi", base: `main@${first.slice(0, 7)}` });
+    assert.equal(pin.ok, true);
+    if (!pin.ok) return;
+    assert.equal(pin.baseCommit, first);
+    assert.equal(pin.base, `main@${first.slice(0, 7)}`);
+
+    const missing = await prepareWorktree({ repoPath: repo, repoName: "repo", jobId: "ra_test0003", slug: "x", base: "main@deadbee" });
+    assert.equal(missing.ok, false);
+  } finally {
+    process.env.HOME = oldHome;
+  }
 });

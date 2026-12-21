@@ -6,6 +6,7 @@ import { access, mkdir, readFile, realpath, stat, writeFile } from "node:fs/prom
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { runGit, WORK_BRANCH_PREFIX, type GitMode } from "./source-trace/git";
 
 export type EngineId = "claude" | "codex" | "cursor";
 export const ENGINE_IDS: readonly EngineId[] = ["claude", "codex", "cursor"];
@@ -332,7 +333,7 @@ export async function locateRepo(repoPath: string): Promise<{ ok: true; path: st
   } catch {
     return { ok: false, error: "Không thấy thư mục repo." };
   }
-  const top = await exec("git", ["rev-parse", "--show-toplevel"], repoPath);
+  const top = await git(repoPath, ["rev-parse", "--show-toplevel"]);
   if (top.code !== 0) return { ok: false, error: "Thư mục này không phải checkout git." };
   const root = await realpath(top.stdout.trim());
   return { ok: true, path: root, name: path.basename(root) };
@@ -340,33 +341,37 @@ export async function locateRepo(repoPath: string): Promise<{ ok: true; path: st
 
 export type Worktree = { ok: true; dir: string; branch: string; base: string; baseCommit: string; gitDir: string } | { ok: false; error: string };
 
-/** Tạo worktree mới từ nhánh gốc, không đụng checkout người dùng đang làm. */
+/**
+ * Tạo worktree mới từ nhánh gốc, không đụng checkout người dùng đang làm. Không fetch: base là ref có sẵn trên máy,
+ * mặc định `main` (không có thì `origin/main`), giống ref mà nhánh source đã ghim khi đọc. `base` nhận cả dạng
+ * `ref@sha` trong provenance của report, khi đó worktree dựng đúng commit đã đọc.
+ */
 export async function prepareWorktree(input: { repoPath: string; repoName: string; jobId: string; slug: string; base?: string }): Promise<Worktree> {
   const { repoPath } = input;
-  const hasOrigin = (await exec("git", ["remote", "get-url", "origin"], repoPath)).code === 0;
-  const candidates = input.base ? [input.base] : ["main"];
-  if (hasOrigin) {
-    for (const name of candidates) await exec("git", ["fetch", "origin", name], repoPath, 120_000);
-  }
+  const pinned = /^(.+)@([0-9a-f]{7,40})$/i.exec(input.base?.trim() ?? "");
+  const candidates = pinned ? [pinned[2]!] : input.base ? [input.base, `origin/${input.base}`] : ["main", "origin/main"];
   let base = "";
-  for (const name of candidates) {
-    for (const ref of hasOrigin ? [`origin/${name}`, name] : [name]) {
-      if ((await exec("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], repoPath)).code === 0) {
-        base = ref;
-        break;
-      }
+  for (const ref of candidates) {
+    if ((await git(repoPath, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])).code === 0) {
+      base = ref;
+      break;
     }
-    if (base !== "") break;
   }
-  if (base === "") return { ok: false, error: input.base ? `Không thấy nhánh ${input.base}.` : "Không thấy nhánh main hoặc origin/main." };
-  const baseCommit = (await exec("git", ["rev-parse", base], repoPath)).stdout.trim();
-  const commonDir = (await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], repoPath)).stdout.trim();
-  const branch = `coding/${input.slug}-${input.jobId.slice(-4)}`;
-  const dir = path.join(repoAgentRoot(), "worktrees", input.repoName, input.jobId);
+  if (base === "") return { ok: false, error: pinned ? `Không thấy commit ${pinned[2]} (${pinned[1]}) trên máy.` : input.base ? `Không thấy nhánh ${input.base}.` : "Không thấy nhánh main hoặc origin/main." };
+  const baseCommit = (await git(repoPath, ["rev-parse", `${base}^{commit}`])).stdout.trim();
+  if (pinned) base = `${pinned[1]}@${baseCommit.slice(0, 7)}`;
+  const commonDir = (await git(repoPath, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).stdout.trim();
+  const branch = `${WORK_BRANCH_PREFIX}${input.slug}-${input.jobId.slice(-4)}`;
+  const workRoot = worktreeRoot();
+  const dir = path.join(workRoot, input.repoName, input.jobId);
   await mkdir(path.dirname(dir), { recursive: true });
-  const added = await exec("git", ["worktree", "add", "-b", branch, dir, baseCommit], repoPath, 120_000);
+  const added = await git(repoPath, ["worktree", "add", "-b", branch, dir, baseCommit], { mode: "work", workRoot, timeoutMs: 120_000 });
   if (added.code !== 0) return { ok: false, error: `Không tạo được worktree: ${added.stderr.trim().slice(0, 300)}` };
   return { ok: true, dir, branch, base, baseCommit, gitDir: commonDir };
+}
+
+function worktreeRoot(): string {
+  return path.join(repoAgentRoot(), "worktrees");
 }
 
 function jobDir(id: string): string {
@@ -522,13 +527,13 @@ export type Evidence = {
 
 export async function collectEvidence(job: Job, runCheck: boolean): Promise<Evidence> {
   const cwd = job.worktree;
-  const branch = (await exec("git", ["branch", "--show-current"], cwd)).stdout.trim();
-  const head = (await exec("git", ["rev-parse", "--short", "HEAD"], cwd)).stdout.trim();
+  const branch = (await git(cwd, ["branch", "--show-current"])).stdout.trim();
+  const head = (await git(cwd, ["rev-parse", "--short", "HEAD"])).stdout.trim();
   const range = `${job.baseCommit}..HEAD`;
-  const commits = lines((await exec("git", ["log", "--oneline", range], cwd)).stdout);
-  const files = lines((await exec("git", ["diff", "--name-only", range], cwd)).stdout);
-  const diffStat = (await exec("git", ["diff", "--stat", range], cwd)).stdout.trim().slice(-OUTPUT_TAIL);
-  const dirty = lines((await exec("git", ["status", "--porcelain"], cwd)).stdout).filter((line) => !/\snode_modules\/?$/.test(line));
+  const commits = lines((await git(cwd, ["log", "--oneline", range])).stdout);
+  const files = lines((await git(cwd, ["diff", "--name-only", range])).stdout);
+  const diffStat = (await git(cwd, ["diff", "--stat", range])).stdout.trim().slice(-OUTPUT_TAIL);
+  const dirty = lines((await git(cwd, ["status", "--porcelain"])).stdout).filter((line) => !/\snode_modules\/?$/.test(line));
   let check: Evidence["check"];
   if (runCheck && job.check.trim() !== "") {
     const ran = await exec("/bin/sh", ["-c", job.check], cwd, CHECK_TIMEOUT_MS);
@@ -584,6 +589,17 @@ function exec(command: string, args: string[], cwd: string, timeout = 60_000): P
       resolve({ code, stdout: String(stdout), stderr: String(stderr) });
     });
   });
+}
+
+/** Mọi lệnh git của host đi qua wrapper (allowlist, không push/fetch/remote). Lỗi trả về như exit code, không ném. */
+async function git(repo: string, args: string[], opts: { mode?: GitMode; workRoot?: string; timeoutMs?: number } = {}): Promise<ExecResult> {
+  try {
+    const { stdout } = await runGit(repo, args, { timeoutMs: 60_000, ...opts });
+    return { code: 0, stdout, stderr: "" };
+  } catch (error) {
+    const e = error as { code?: unknown; stdout?: unknown; stderr?: unknown; message?: string };
+    return { code: typeof e.code === "number" ? e.code : 1, stdout: String(e.stdout ?? ""), stderr: String(e.stderr || e.message || "") };
+  }
 }
 
 function lines(text: string): string[] {

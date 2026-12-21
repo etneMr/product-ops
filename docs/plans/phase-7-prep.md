@@ -68,3 +68,9 @@ Thứ tự: 1 → 2 → 3 (dùng được: chỉ tái hiện, không sửa) → 
 - PRD/Meegle theo triệu chứng trong CLI candidate.
 - Lần theo `visitor_uid` → `conv_id` → `conversation closed` trong nhánh `grafana`.
 - Chạy candidate nhiều lần mỗi case để tách nhiễu.
+
+## 8. Tiến độ (2026-12-21)
+
+| Bước | Trạng thái | Ghi chú |
+| --- | --- | --- |
+| 1 | Xong | `bot/lib/repo-agent.ts`: mọi lệnh git của host đi qua `runGit` (worktree add ở chế độ `work`, còn lại ở chế độ `read`). Bỏ `fetch` và `remote get-url`. Nhánh `product-ops/<slug>-<id4>`; `incidentId` vào tên nhánh ở bước 2. Base mặc định `main`, không có thì `origin/main`; `base` dạng `ref@sha` (provenance của report) dựng worktree đúng commit đó. Có test trên repo tạm với remote không tới được. Lệnh `check` của repo vẫn chạy qua `/bin/sh`, và engine tự `git add/commit` bằng quyền của nó trong worktree: wrapper không bọc hai đường này. |
