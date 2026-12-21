@@ -1,6 +1,9 @@
 // Cửa vào DM: owner nhắn cho bot trong Lark, bot chạy phòng như tin trên web và trả lời trong đúng DM đó.
 // Host lo: nhận event, chỉ owner, dedupe theo message_id, nối session theo chat, gửi trả lời. Hiểu yêu cầu nằm ở prompt.
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { mkdir, readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import path from "node:path";
 import { createInterface } from "node:readline";
 import type { SendMessageFn } from "@grok/agent-sdk/channels";
 import type { HostKvApi } from "@grok/agent-sdk/kv";
@@ -197,7 +200,8 @@ async function onEvent(ev: DmEvent): Promise<void> {
 
   const token = `dm:${ev.chatId}:${await currentEpoch(ev.chatId)}`;
   const startedAt = Date.now();
-  const session = await s.send(ev.content, { continuationToken: token, deliveryId: ev.messageId, admission: "coalesce" });
+  const message = await withAttachments(ev);
+  const session = await s.send(message, { continuationToken: token, deliveryId: ev.messageId, admission: "coalesce" });
   // A coalesced message joins the turn already running; that turn's answer is sent when it ends.
   if (session.coalesced) return;
   const progress = watchProgress(session, ev.messageId, sendDm);
@@ -213,6 +217,87 @@ async function onEvent(ev: DmEvent): Promise<void> {
     }
   }
   log(`đã trả lời ${ev.messageId} (${parts.length} tin, session ${session.id})`);
+}
+
+// ===== ảnh và file trong DM =====
+
+/** Lark puts only resource keys in the event text (`![Image](img_v3_…)`); the bytes need a separate download. */
+export function attachmentKeys(content: string): { images: string[]; files: string[] } {
+  const uniq = (re: RegExp) => [...new Set([...content.matchAll(re)].map((m) => m[1]!))];
+  return { images: uniq(/\b(img_v\d+_[A-Za-z0-9_-]+)/g), files: uniq(/\b(file_v\d+_[A-Za-z0-9_-]+)/g) };
+}
+
+export type DmAttachment = { key: string; kind: "image" | "file"; path?: string; text?: string; error?: string };
+
+/** Same machine blocks the playground upload writes, so the gateway prompt already knows what to do with them. */
+export function attachmentBlock(items: DmAttachment[]): string {
+  const parts: string[] = [];
+  const images = items.filter((a) => a.kind === "image" && a.path);
+  if (images.length > 0) {
+    parts.push(
+      [
+        "Ảnh đã tải lên từ khung playground. Trước khi xử lý tin nhắn phía trên, hãy lần lượt:",
+        ...images.map((a) => `- gọi read-image với source "file" và path ${a.path}`),
+        "Đọc xong mới trả lời hoặc giao agent con. Kèm những gì nhìn thấy trong từng ảnh.",
+      ].join("\n"),
+    );
+  }
+  const texts = items.filter((a) => a.kind === "file" && a.text !== undefined);
+  if (texts.length > 0) {
+    const blocks = ["File đã đính kèm. Nội dung dưới đây là nguyên văn, không mở lại file."];
+    for (const a of texts) blocks.push(`### ${path.basename(a.path ?? a.key)}`, "```", a.text!, "```");
+    parts.push(blocks.join("\n"));
+  }
+  const other = items.filter((a) => a.error || (a.kind === "file" && a.text === undefined && a.path));
+  if (other.length > 0) {
+    parts.push(
+      [
+        "Tệp đính kèm chưa đọc được:",
+        ...other.map((a) => (a.error ? `- ${a.key}: tải lỗi (${a.error})` : `- ${a.path}: không phải file chữ`)),
+      ].join("\n"),
+    );
+  }
+  return parts.join("\n\n");
+}
+
+const TEXT_FILE_MAX = 60_000;
+
+export async function downloadResource(messageId: string, key: string, kind: "image" | "file"): Promise<DmAttachment> {
+  // lark-cli only writes inside cwd, /tmp or ~/files: run it from the target folder with a relative name.
+  const dir = path.join(homedir(), ".config", "product-ops", "uploads", "lark", messageId);
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const bin = larkBin();
+  if (!bin) return { key, kind, error: "không tìm thấy lark-cli" };
+  const args = ["im", "+messages-resources-download", "--as", "bot", "--message-id", messageId, "--file-key", key, "--type", kind, "--output", key];
+  const out = await new Promise<{ ok: boolean; stdout: string; error?: string }>((resolve) => {
+    execFile(bin, withLarkProfile(args), { cwd: dir, timeout: 60_000, maxBuffer: 1_000_000 }, (err, stdout, stderr) => {
+      resolve(err ? { ok: false, stdout: String(stdout), error: redact(String(stderr || err.message)).slice(0, 200) } : { ok: true, stdout: String(stdout) });
+    });
+  });
+  let saved: string | undefined;
+  try {
+    saved = (JSON.parse(out.stdout) as { data?: { saved_path?: string } }).data?.saved_path;
+  } catch {
+    // fall through to the error below
+  }
+  if (!out.ok || !saved) return { key, kind, error: out.error ?? "lark-cli không trả saved_path" };
+  if (kind === "image") return { key, kind, path: saved };
+  const bytes = await readFile(saved);
+  const text = bytes.length <= TEXT_FILE_MAX && !bytes.includes(0) ? bytes.toString("utf8") : undefined;
+  return { key, kind, path: saved, text };
+}
+
+/** Downloads every image and file the DM points at and appends the blocks the prompt reads. */
+async function withAttachments(ev: DmEvent): Promise<string> {
+  const { images, files } = attachmentKeys(ev.content);
+  if (images.length + files.length === 0) return ev.content;
+  const items = await Promise.all([
+    ...images.slice(0, 6).map((k) => downloadResource(ev.messageId, k, "image")),
+    ...files.slice(0, 3).map((k) => downloadResource(ev.messageId, k, "file")),
+  ]);
+  for (const a of items) log(`tệp ${a.key}: ${a.error ? `lỗi ${a.error}` : a.path}`);
+  const block = attachmentBlock(items);
+  return block ? `${ev.content}\n\n${block}` : ev.content;
 }
 
 // ===== phiên DM =====

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyProgressEvent, dmCommand, dmDecision, parseDmEvent, progressText, splitReply, type DmEvent, type ProgressState } from "./dm-listener";
+import { applyProgressEvent, attachmentBlock, attachmentKeys, dmCommand, dmDecision, parseDmEvent, progressText, splitReply, type DmEvent, type ProgressState } from "./dm-listener";
 
 const owner = "ou_owner1";
 const ev = (over: Partial<DmEvent> = {}): DmEvent => ({
@@ -60,4 +60,30 @@ test("progressText shows only the last steps and says how many are hidden", () =
   const text = progressText(st, undefined, 12);
   assert.match(text, /\(\+3 bước trước\)/);
   assert.ok(text.includes("b14") && !text.includes("b2\n"));
+});
+
+test("attachmentKeys finds image and file keys in the event text", () => {
+  const k = attachmentKeys("xem giúp\n![Image](img_v3_0218j_1f224349-16e8-4829-bc24-4a48863818hu)\n![Image](img_v3_0218j_1f224349-16e8-4829-bc24-4a48863818hu) file_v3_00ab_x");
+  assert.deepEqual(k.images, ["img_v3_0218j_1f224349-16e8-4829-bc24-4a48863818hu"]);
+  assert.deepEqual(k.files, ["file_v3_00ab_x"]);
+  assert.deepEqual(attachmentKeys("không có tệp").images, []);
+});
+
+test("attachmentBlock writes the playground blocks the prompt already reads", () => {
+  const block = attachmentBlock([
+    { key: "img_v3_a", kind: "image", path: "/h/a.png" },
+    { key: "file_v3_b", kind: "file", path: "/h/log.txt", text: "ERROR 401" },
+    { key: "file_v3_c", kind: "file", path: "/h/x.zip" },
+    { key: "img_v3_d", kind: "image", error: "403" },
+  ]);
+  for (const part of [
+    "Ảnh đã tải lên từ khung playground.",
+    '- gọi read-image với source "file" và path /h/a.png',
+    "File đã đính kèm.",
+    "### log.txt\n```\nERROR 401\n```",
+    "- /h/x.zip: không phải file chữ",
+    "- img_v3_d: tải lỗi (403)",
+  ])
+    assert.ok(block.includes(part), part);
+  assert.equal(attachmentBlock([]), "");
 });
