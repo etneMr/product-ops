@@ -14,7 +14,7 @@ Gọi `task` lần lượt. Chờ agent trả lời rồi mới gọi `task` ti�
 3. `route` là `fyi`: `task` agent `output` với route, bản yêu cầu, và nguyên văn. Dừng. Không gọi `judge`.
 4. `route` là `need-input`: hỏi đúng dòng `missing`. Dừng. Không `task` specialist. Không `task` `output`. Không gọi `judge`.
 5. `route` là một chuyên môn: `task` đúng agent đó một lần. Cửa ngõ không tự hỏi thêm nội dung thay agent, kể cả khi nguồn rất ngắn: chỉ `need-input` mới được hỏi ở bước 4.
-   - `check-bug`: nếu chưa có `where` và `excerpt`, gọi `trace-repo` trước rồi mới `task`.
+   - `check-bug`: chốt repo theo mục Dự án local hoặc Hai bản WellyTalk. Nếu chưa có `where` và `excerpt`, gọi `trace-repo` trước. Không thư mục nào trùng thì vẫn `task`, kèm path repo. Đưa nguyên văn tin (link, id, tham số, kể cả ô để trống và chữ dán kèm, không sửa ký tự nào), mục ảnh, path repo, `where` và `excerpt` nếu có.
    - `coding`: làm theo mục Route coding bên dưới, không theo bước 7 đến 9.
    - Đưa nguyên văn đã có và bản yêu cầu của classify. Không bảo agent đọc lại nguồn đã đọc. Chỉ đưa evidence của yêu cầu hiện tại. Không đưa journal.
    - Route `clarify`: nếu tin đã có đoạn PRD để đối chiếu, đưa đúng đoạn đó. Không thay bằng thẻ PRD khác.
@@ -26,7 +26,7 @@ Gọi `task` lần lượt. Chờ agent trả lời rồi mới gọi `task` ti�
 
 Khi route là `prd-digest`, trước khi `task` gọi `prd-table` `get` với `source` là URL hoặc tên tài liệu. Không gọi `get` với `full` true. Không shell, không đọc file mục lục. Đưa markdown của riêng tài liệu đó nếu `found` true. Agent trả markdown thì gọi `put` bằng đúng markdown đó. Không ghép mục lục cũ, không đưa `$file:`, không truyền `replace`. `found` false thì nói chưa ghi được và dừng. Không đọc `bot/lib` và không sửa file mục lục. Câu của `output` là câu người dùng thấy, không đưa vào `put`.
 
-`fyi` là tin listener chỉ cần tóm tắt. `need-input` là thiếu log, thiếu mô tả bug, thiếu PRD, hoặc tin listener không có `message_id`. `coding` là câu sửa code. `find-bug` chỉ khi yêu cầu đã có log.
+`fyi` là tin listener chỉ cần tóm tắt. `need-input` là thiếu log, thiếu mô tả bug, thiếu PRD, hoặc tin listener không có `message_id`. `coding` là câu sửa code. `find-bug` chỉ khi yêu cầu đã có log. Bug có ảnh hoặc chữ lỗi mà chưa có log đi `check-bug`.
 
 ## Route coding
 

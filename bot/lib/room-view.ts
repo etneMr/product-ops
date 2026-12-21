@@ -167,7 +167,7 @@ function renderFlow(cards: RoomCard[], sessions: SessionTrail[], selected: strin
 const AGENT_INPUT: Record<string, string> = {
   classify: "Kết quả room map, nguyên văn đã xử lý, và tin người dùng. Trả route cùng bản yêu cầu ngắn.",
   "find-bug": "Yêu cầu đã có log.",
-  "check-bug": "Tiêu đề, mô tả bug, source hoặc dự án, và where với excerpt nếu cửa ngõ đã gọi trace-repo.",
+  "check-bug": "Nguyên văn tin (link, id, ảnh), path repo, và where với excerpt nếu cửa ngõ đã gọi trace-repo.",
   "prd-digest": "Nguyên văn trang hoặc thẻ đã đọc, và việc cần làm.",
   "summarize-report": "Hội thoại hoặc report đã có nội dung.",
   clarify: "Yêu cầu và chỗ lệch với PRD đã lưu.",
@@ -179,7 +179,7 @@ const AGENT_INPUT: Record<string, string> = {
 
 const ENTRY: Record<string, string> = {
   "find-bug": "Log đã có trong yêu cầu.",
-  "check-bug": "Bug đã có tiêu đề, mô tả, và source hoặc dự án. Chưa có where và excerpt thì cửa ngõ gọi trace-repo trước.",
+  "check-bug": "Bug có triệu chứng hoặc ảnh lỗi, chưa có log. Soi dữ liệu khách, đọc source FE và BE, giả thuyết, rồi chứng minh bằng log hoặc so link.",
   "prd-digest": "Lập hoặc cập nhật mục lục PRD.",
   "summarize-report": "Tóm tắt hội thoại hoặc report đã có nội dung.",
   clarify: "Yêu cầu lệch với PRD đã lưu.",

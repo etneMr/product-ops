@@ -51,7 +51,7 @@ export const ROOM_ROUTES: RoomRouteSpec[] = [
   { id: "fyi", label: "Tin chỉ cần tóm tắt", to: OUTPUT_ID, direct: true },
   { id: "need-input", label: "Thiếu dữ kiện", to: "cửa ngõ", direct: true },
   { id: "find-bug", label: "Log trong yêu cầu", to: "find-bug", direct: false },
-  { id: "check-bug", label: "Bug với source", to: "check-bug", direct: false },
+  { id: "check-bug", label: "Bug chưa có log", to: "check-bug", direct: false },
   { id: "prd-digest", label: "PRD", to: "prd-digest", direct: false },
   { id: "summarize-report", label: "Tóm tắt", to: "summarize-report", direct: false },
   { id: "clarify", label: "Lệch PRD đã lưu", to: "clarify", direct: false },
@@ -61,7 +61,7 @@ export const ROOM_ROUTES: RoomRouteSpec[] = [
 export const ROOM_NODES: RoomNode[] = [
   { id: CLASSIFY_ID, label: "Phân loại", kind: "classify" },
   { id: "find-bug", label: "Tìm log", kind: "specialist" },
-  { id: "check-bug", label: "Đối chiếu", kind: "specialist" },
+  { id: "check-bug", label: "Điều tra", kind: "specialist" },
   { id: "prd-digest", label: "PRD", kind: "specialist" },
   { id: "summarize-report", label: "Tóm tắt", kind: "specialist" },
   { id: "clarify", label: "Làm rõ", kind: "specialist" },

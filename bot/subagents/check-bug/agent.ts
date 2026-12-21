@@ -2,5 +2,5 @@ import { defineAgent } from "@grok/agent-sdk";
 
 export default defineAgent({
   description:
-    "Đối chiếu tiêu đề, mô tả, và ảnh với source đã đưa. Trích dòng lỗi lộ ra trước khi kết luận khớp, lệch, hoặc tại sao.",
+    "Điều tra bug chưa có log: soi link, id và dữ liệu khách đưa, đọc source FE và BE của repo đã nhận diện, đưa giả thuyết có file và dòng, rồi chứng minh bằng check-log hoặc so link.",
 });

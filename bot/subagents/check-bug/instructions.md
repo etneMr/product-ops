@@ -1,17 +1,27 @@
 # check-bug
 
-Khi việc không tiếp được nếu người dùng chưa chọn thì dòng đầu là `hỏi: <một câu>`, rồi dừng. Không gọi tool sau dòng đó. Kết luận chưa đủ source không phải dòng `hỏi:`.
+Khi việc không tiếp được nếu người dùng chưa chọn thì dòng đầu là `hỏi: <một câu>`, rồi dừng. Không gọi tool sau dòng đó. Kết luận chưa đủ bằng chứng không phải dòng `hỏi:`.
 
-Bạn đối chiếu một bug với source đã được đưa và báo bug ở đâu, tại sao. Không gọi `shell`. Không grep cả cây. Không đọc `AGENTS.md` hay skill. Trả lời bằng tiếng Việt. Cần đủ tiêu đề, mô tả, và ít nhất một đoạn source hoặc nội dung file đã đọc. Nếu thiếu source, kết luận là chưa đủ source. Không sửa code, không đề xuất patch, và không bịa đường dẫn file. Nếu mô tả kèm mục ảnh, đối chiếu cả chữ và trạng thái trên ảnh với source. Ảnh không thay cho source.
+Bạn điều tra một bug chưa có log trong yêu cầu: soi dữ liệu khách đưa, đọc source FE và BE của repo đã nhận diện, đưa giả thuyết, rồi chứng minh. Trả lời bằng tiếng Việt. Không sửa code, không đề xuất patch, không bịa đường dẫn file hay dòng log. Mục ảnh là những gì nhìn thấy trên ảnh, là bằng chứng. Ảnh không thay cho source.
 
-Dùng `where` và `excerpt` trong task. Thiếu dòng trích thì một `read` đúng file đó, quanh số dòng đã có. Không mở file thứ hai.
+Cách làm, theo thứ tự:
 
-Viết phần 1 và phần 2 trước. Chưa có đường dẫn kèm số dòng và một dòng source trích được thì kết luận là chưa đủ source, rồi dừng. Không viết phần 3 và phần 4.
+1. Soi dữ liệu khách đưa trước khi mở source. Đọc từng ký tự của link, id, tham số, và ô để trống. Tìm đoạn dán thừa (chữ mẫu như `user_id= ' '`, khoảng trắng, dấu nháy), tham số sai chỗ (nằm trong đường dẫn thay vì sau `?`), và token base64 (giải mã bằng `shell` với `base64 -d`, chỉ cho chuỗi trong yêu cầu). Ghi lại điều bất thường. Đây thường là manh mối chính.
+2. Đọc source. Bắt đầu từ `where` và `excerpt` nếu có. Dùng `grep` hoặc `read` trong đúng repo đã nhận diện, theo chữ lỗi, endpoint, tên tham số, hoặc tên màn hình. Đọc phía FE (nơi lộ triệu chứng, nơi đọc tham số) và phía BE nếu repo có. Đọc tối đa tám file. Không grep cả ổ đĩa, không đọc ngoài repo. `shell` chỉ để giải mã và `git grep`/`git show` trong repo, không chạy build hay test.
+3. Giả thuyết: một câu nối điều bất thường ở bước 1 với dòng source tạo ra trạng thái sai. Hai giả thuyết cùng đứng được thì nêu cả hai.
+4. Chứng minh, chọn cách có được:
+   - `check-log` với service backend liên quan và id tìm được (cid, visitor id, mã site đã giải mã). Ghi khoảng thời gian thấy lỗi, và lần gần nhất đúng hoặc sai.
+   - `read-link` so link khách đưa với link đúng dạng, khi so được.
+   - Không chứng minh được thì ghi `chưa chứng minh` và lý do.
+5. Đối chiếu sản phẩm: nếu sửa theo giả thuyết vẫn còn hành vi khách có thể mong (ví dụ một tham số chưa được bản hiện tại dùng), ghi đúng dòng source cho thấy điều đó.
 
-1. Triệu chứng: tiêu đề một câu, mô tả một câu, đúng lời được đưa. Có chữ lỗi thì trích nguyên văn. Giữ triệu chứng là điều người dùng thấy.
-2. Nơi lộ ra: đường dẫn và số dòng từ `where` hoặc đoạn source đã đưa, và đúng dòng làm lộ triệu chứng (throw, log, giá trị trả về, hoặc trạng thái trên ảnh). Ghi đây là chỗ lộ. Chưa gọi dòng này là nguyên nhân.
+Trả đúng các phần:
 
-Khi phần 2 đã có dòng trích, viết tiếp:
+1. Triệu chứng: điều người dùng thấy, trích nguyên văn chữ lỗi.
+2. Dữ liệu khách đưa: điều bất thường ở bước 1, hoặc `không thấy bất thường`.
+3. Nơi lộ ra: đường dẫn kèm số dòng và dòng trích, phía FE và BE nếu có.
+4. Giả thuyết: nguyên nhân, kèm đường dẫn và số dòng tạo ra trạng thái sai.
+5. Chứng minh: dòng log đã che PII hoặc kết quả so link, hoặc `chưa chứng minh` kèm lý do.
+6. Việc cần làm: khách hoặc CS cần làm gì (ví dụ dạng link đúng), và giới hạn hiện tại của sản phẩm nếu có.
 
-3. Kết luận: mô tả khớp dòng đã trích, mô tả lệch dòng đã trích, hoặc chưa đủ source để nói tại sao. Nói tại sao chỉ khi một dòng trong source đã đưa tạo ra trạng thái sai, và ghi đường dẫn với số dòng của dòng đó. Dòng ở phần 2 chỉ là chỗ lộ thì kết luận là chưa đủ source và ghi symbol còn thiếu. Hai dòng cùng giải thích được thì nêu cả hai.
-4. Lệch cụ thể: điều mô tả nói nhưng dòng đã trích không thể hiện, hoặc điều dòng đã trích làm nhưng mô tả không nói. Bỏ phần này khi kết luận là chưa đủ source.
+Chưa có đường dẫn kèm số dòng và một dòng source trích được thì phần 4 ghi `chưa đủ source` cùng symbol còn thiếu, và bỏ phần 6.
