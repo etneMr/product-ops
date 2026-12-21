@@ -1,6 +1,6 @@
 # Phase 7 — Chuẩn bị: tái hiện giả thuyết và sửa code cục bộ theo lệnh DM
 
-> Soạn 2026-12-21, nhánh `phase-0-baseline` (sau `Close Phase 6`). Nối tiếp [phase-5-prep.md §3](phase-5-prep.md) (hàng rào sửa code) và [proactive-investigation.md §11](proactive-investigation.md) (human-approved actions). **Bản nháp: các câu ở §6 cần owner chốt trước khi code.**
+> Soạn 2026-12-21, nhánh `phase-0-baseline` (sau `Close Phase 6`). Nối tiếp [phase-5-prep.md §3](phase-5-prep.md) (hàng rào sửa code) và [proactive-investigation.md §11](proactive-investigation.md) (human-approved actions). Owner chốt §6 ngày 2026-12-21.
 
 ## 1. Mục tiêu
 
@@ -53,13 +53,14 @@ Thứ tự: 1 → 2 → 3 (dùng được: chỉ tái hiện, không sửa) → 
 - Repo BE (Go) và FE (TS) có lệnh test khác nhau; lấy từ repo (`package.json`, `Makefile`) hoặc khai trong `repo-agents.json`.
 - Chi phí: engine chạy lâu (timeout 45 phút). Mỗi lệnh DM chỉ một job đang chạy cho mỗi incident.
 
-## 6. Cần owner chốt
+## 6. Đã chốt với owner (2026-12-21)
 
-1. Tái hiện bug UI/race bằng gì: unit test (vitest) là đủ, hay cho phép e2e Playwright (`apps/workbench/e2e/`) với dev server local? Nếu e2e thì dùng môi trường và tài khoản test nào?
-2. Tên nhánh `product-ops/<incidentId>` thay cho `coding/*` hiện tại?
-3. Base để sửa: ref đã ghim trong report (`main@sha`), hay nhánh owner chỉ định (`stage`, `develop`)?
-4. Những repo nào được phép sửa ở phase này: chỉ `wellytalk-monorepo`, hay cả service BE trong `BE_Repo/`?
-5. Câu lệnh DM: hai lệnh tách riêng ("tái hiện", "sửa") hay một lệnh làm cả hai?
+| Câu | Quyết định |
+| --- | --- |
+| Tái hiện bằng gì | BE không có server local, nên **chỉ tái hiện ở FE với BE giả**: unit/integration test bắn sự kiện realtime và response giả vào store/query (kiểu `apps/workbench/src/features/chat/store/__tests__/realtime-events.test.ts`). E2e trên UAT để sau, cần owner cấp môi trường và tài khoản test. Lỗi chỉ tái hiện được khi có BE thật thì kết quả là `cannot_reproduce_here` |
+| Base để sửa | Ref report đã đọc (`main@sha` đã ghim) |
+| Repo được sửa | Chỉ `wellytalk-monorepo` |
+| Lệnh DM | Hai lệnh tách riêng: "tái hiện" trước, owner xem kết quả rồi mới "sửa". Nhánh `product-ops/<incidentId>` |
 
 ## 7. Ngoài phạm vi (giữ lại từ các phase trước)
 
