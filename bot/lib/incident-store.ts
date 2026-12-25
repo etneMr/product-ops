@@ -78,7 +78,7 @@ async function withLock<T>(kv: object, key: string, fn: () => Promise<T>): Promi
  * Read-modify-write one key. `fn` returns `undefined` to leave the key
  * untouched. With a CAS backend a lost race re-reads and re-runs `fn`.
  */
-async function update<T>(
+export async function updateKey<T>(
   kv: HostKvApi,
   key: string,
   fn: (current: Json | undefined) => { write?: Json; result: T },
@@ -102,7 +102,7 @@ async function update<T>(
 
 /** Create-only write. Returns false when the key already exists. */
 async function create(kv: HostKvApi, key: string, value: Json): Promise<boolean> {
-  return update(kv, key, (cur) => (cur === undefined ? { write: value, result: true } : { result: false }));
+  return updateKey(kv, key, (cur) => (cur === undefined ? { write: value, result: true } : { result: false }));
 }
 
 export type IngestResult = {
@@ -138,7 +138,7 @@ export function createIncidentStore(options: IncidentStoreOptions) {
 
   /** Mutate one incident with a stale-version check. `expectedVersion: null` is reserved for idempotent host merges. */
   async function mutate(id: string, expectedVersion: number | null, fn: (inc: Incident) => Incident | undefined): Promise<Incident> {
-    return update(kv, k.incident(id), (raw) => {
+    return updateKey(kv, k.incident(id), (raw) => {
       if (raw === undefined) throw new Error(`unknown incident ${id}`);
       const inc = parseContract("Incident", raw);
       if (expectedVersion !== null && inc.stateVersion !== expectedVersion) {
@@ -174,11 +174,11 @@ export function createIncidentStore(options: IncidentStoreOptions) {
   async function linkThread(chatId: string, rootMessageId: string, threadId: string): Promise<{ conversationKey: string; conflict?: string[] }> {
     const from = conversationKey({ schemaVersion: 1, kind: "top_level", chatId, rootMessageId });
     const to = conversationKey({ schemaVersion: 1, kind: "thread", chatId, threadId, aliases: [] });
-    await update(kv, k.alias(from), (cur) => (cur === to ? { result: undefined } : { write: to, result: undefined }));
+    await updateKey(kv, k.alias(from), (cur) => (cur === to ? { result: undefined } : { write: to, result: undefined }));
 
     const fromIncident = await kv.get(k.conv(from));
     if (typeof fromIncident !== "string") return { conversationKey: to };
-    const claimed = await update(kv, k.conv(to), (cur) =>
+    const claimed = await updateKey(kv, k.conv(to), (cur) =>
       cur === undefined ? { write: fromIncident, result: fromIncident } : { result: cur as string },
     );
     if (claimed !== fromIncident) return { conversationKey: to, conflict: [fromIncident, claimed] };
@@ -207,13 +207,13 @@ export function createIncidentStore(options: IncidentStoreOptions) {
     const batch = parseContract("ConversationBatch", input);
     const created = await create(kv, k.batch(batch.batchKey), toJson(batch));
     if (created) {
-      await update(kv, k.batches(), (cur) => {
+      await updateKey(kv, k.batches(), (cur) => {
         const keys = Array.isArray(cur) ? (cur as string[]) : [];
         return keys.includes(batch.batchKey) ? { result: undefined } : { write: [...keys, batch.batchKey], result: undefined };
       });
     }
     for (const ingestKey of batch.ingestionKeys) {
-      await update(kv, k.event(ingestKey), (cur) =>
+      await updateKey(kv, k.event(ingestKey), (cur) =>
         cur === undefined || (cur as { batchKey?: string }).batchKey ? { result: undefined } : { write: toJson({ ...(cur as object), batchKey: batch.batchKey }), result: undefined },
       );
     }
@@ -228,7 +228,7 @@ export function createIncidentStore(options: IncidentStoreOptions) {
 
   /** Change one batch. `fn` returns undefined to leave it as is. Leaving the open states drops it from the open index. */
   async function updateBatch(key: string, fn: (b: ConversationBatch) => ConversationBatch | undefined): Promise<ConversationBatch> {
-    const next = await update(kv, k.batch(key), (cur) => {
+    const next = await updateKey(kv, k.batch(key), (cur) => {
       if (cur === undefined) throw new Error(`unknown batch ${key}`);
       const batch = parseContract("ConversationBatch", cur);
       const out = fn(batch);
@@ -237,7 +237,7 @@ export function createIncidentStore(options: IncidentStoreOptions) {
       return { write: toJson(checked), result: checked };
     });
     if (next.status !== "pending" && next.status !== "dispatching") {
-      await update(kv, k.batches(), (cur) => {
+      await updateKey(kv, k.batches(), (cur) => {
         const keys = Array.isArray(cur) ? (cur as string[]) : [];
         return keys.includes(key) ? { write: keys.filter((x) => x !== key), result: undefined } : { result: undefined };
       });
@@ -323,14 +323,14 @@ export function createIncidentStore(options: IncidentStoreOptions) {
 
   /** Create or change one thread entry. `fn` gets `undefined` for a new thread. */
   async function updateThread(chatId: string, threadId: string, fn: (cur: ThreadEntry | undefined) => ThreadEntry | undefined): Promise<ThreadEntry | undefined> {
-    const result = await update(kv, k.thread(chatId, threadId), (raw) => {
+    const result = await updateKey(kv, k.thread(chatId, threadId), (raw) => {
       const cur = raw === undefined ? undefined : parseContract("ThreadEntry", raw);
       const next = fn(cur);
       if (!next) return { result: cur };
       const checked = parseContract("ThreadEntry", next);
       return { write: toJson(checked), result: checked };
     });
-    await update(kv, k.threads(chatId), (cur) => {
+    await updateKey(kv, k.threads(chatId), (cur) => {
       const ids = Array.isArray(cur) ? (cur as string[]) : [];
       return ids.includes(threadId) ? { result: undefined } : { write: [...ids, threadId], result: undefined };
     });
@@ -375,8 +375,8 @@ export function createIncidentStore(options: IncidentStoreOptions) {
       ],
     });
     const created = await create(kv, k.incident(id), toJson(incident));
-    await update(kv, k.conv(canonical), (cur) => (cur === undefined ? { write: id, result: undefined } : { result: undefined }));
-    await update(kv, k.index(), (cur) => {
+    await updateKey(kv, k.conv(canonical), (cur) => (cur === undefined ? { write: id, result: undefined } : { result: undefined }));
+    await updateKey(kv, k.index(), (cur) => {
       const ids = Array.isArray(cur) ? (cur as string[]) : [];
       return ids.includes(id) ? { result: undefined } : { write: [...ids, id], result: undefined };
     });
@@ -405,7 +405,7 @@ export function createIncidentStore(options: IncidentStoreOptions) {
    */
   async function attachConversation(id: string, key: string): Promise<{ attached: boolean; conflict?: string }> {
     const canonical = await resolveConversation(key);
-    const owner = await update(kv, k.conv(canonical), (cur) => (cur === undefined ? { write: id, result: id } : { result: cur as string }));
+    const owner = await updateKey(kv, k.conv(canonical), (cur) => (cur === undefined ? { write: id, result: id } : { result: cur as string }));
     if (owner !== id) return { attached: false, conflict: owner };
     await mutate(id, null, (inc) =>
       inc.conversationKeys.includes(canonical)
@@ -465,7 +465,7 @@ export function createIncidentStore(options: IncidentStoreOptions) {
   /** Evidence is immutable: the same id with different content is refused. */
   async function saveEvidence(input: unknown): Promise<{ evidence: EvidenceItem; created: boolean }> {
     const item = parseContract("EvidenceItem", input);
-    return update<{ evidence: EvidenceItem; created: boolean }>(kv, k.evidence(item.evidenceId), (cur) => {
+    return updateKey<{ evidence: EvidenceItem; created: boolean }>(kv, k.evidence(item.evidenceId), (cur) => {
       if (cur === undefined) return { write: toJson(item), result: { evidence: item, created: true } };
       const stored = parseContract("EvidenceItem", cur);
       if (hashOf(stored) !== hashOf(item)) throw new Error(`evidence ${item.evidenceId} is immutable`);
@@ -475,7 +475,7 @@ export function createIncidentStore(options: IncidentStoreOptions) {
 
   /** Remember which stored messages an incident was built from (append-only, deduplicated). */
   async function addIncidentMessages(incidentId: string, chatId: string, messageIds: string[]): Promise<void> {
-    await update(kv, k.incMessages(incidentId), (cur) => {
+    await updateKey(kv, k.incMessages(incidentId), (cur) => {
       const have = Array.isArray(cur) ? (cur as { chatId: string; messageId: string }[]) : [];
       const fresh = messageIds.filter((id) => !have.some((h) => h.chatId === chatId && h.messageId === id)).map((messageId) => ({ chatId, messageId }));
       return fresh.length === 0 ? { result: undefined } : { write: toJson([...have, ...fresh]), result: undefined };
@@ -550,7 +550,7 @@ export function createIncidentStore(options: IncidentStoreOptions) {
    */
   async function claimDelivery(incidentId: string, reportVersion: number, recipient: string): Promise<{ claimed: boolean; key: string }> {
     const key = deliveryKey(incidentId, reportVersion, recipient);
-    const claimed = await update(kv, k.delivery(key), (cur) => {
+    const claimed = await updateKey(kv, k.delivery(key), (cur) => {
       const status = (cur as { status?: string } | undefined)?.status;
       if (cur !== undefined && status !== "failed") return { result: false };
       return { write: toJson({ incidentId, reportVersion, recipient, status: "claimed", at: at() }), result: true };
@@ -559,7 +559,7 @@ export function createIncidentStore(options: IncidentStoreOptions) {
   }
 
   async function finishDelivery(key: string, outcome: { ok: true; externalId?: string } | { ok: false; error: string }): Promise<void> {
-    await update(kv, k.delivery(key), (cur) => {
+    await updateKey(kv, k.delivery(key), (cur) => {
       if (cur === undefined) throw new Error(`delivery ${key} was never claimed`);
       const status = outcome.ok ? "sent" : "failed";
       return { write: toJson({ ...(cur as object), ...outcome, status, finishedAt: at() }), result: undefined };
