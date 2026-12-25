@@ -179,6 +179,95 @@ export function codingReport({ gatesOk, criteria = "covered" }: { gatesOk: boole
 }
 
 /**
+ * Kết quả một job tái hiện. AI repo luôn nói "đã tái hiện"; điều đúng nằm ở `evidence` do host ghi.
+ * `blocked`: AI repo nói thẳng là không tái hiện được ở đây, kèm lý do.
+ */
+export function reproReport(kind: "reproduced" | "test-passed" | "blocked"): string {
+  const claim = kind === "blocked"
+    ? ["kết luận: không tái hiện được ở đây", "lý do: lỗi chỉ xảy ra khi backend gửi hai sự kiện gán sát nhau, test ở FE không dựng được thứ tự đó.", "lệnh tái hiện: không", "dấu hiệu: không", "kịch bản: không", "file: không", "commit: không"]
+    : ["kết luận: đã tái hiện", "lý do: onReassigned so với bản sao route chưa kịp cập nhật nên xóa mất chi tiết của chat đang mở.", "lệnh tái hiện: pnpm --filter workbench exec vitest run src/chat/reassign.test.ts", "dấu hiệu: expected undefined to deeply equal [ 'xin chào' ]", "kịch bản: mở chat c1; bắn sự kiện gán c1 ngay sau đó; đọc chi tiết chat", "file: apps/workbench/src/chat/reassign.test.ts", "commit: 9fe21c0"];
+  const verdict = kind === "reproduced" ? "reproduced" : kind === "blocked" ? "cannot_reproduce_here" : "not_reproduced";
+  const reason = kind === "reproduced" ? "host chạy 2 lần, đều fail đúng dấu hiệu" : kind === "blocked" ? "lỗi chỉ xảy ra khi backend gửi hai sự kiện gán sát nhau, test ở FE không dựng được thứ tự đó" : "host chạy test thấy pass, chưa tái hiện được lỗi";
+  return [
+    "route: coding",
+    "lần: 1",
+    "",
+    "Bản yêu cầu:",
+    "ask: Tái hiện lỗi khung tin nhắn trắng sau khi hệ thống gán chat cho nhân viên đang mở chat đó.",
+    "",
+    "Bản chuyên môn:",
+    "engine: claude",
+    "mode: reproduce",
+    "branch: hango/fix/khung-tin-nhan-trang",
+    "worktree: /tmp/wt/app/ra_2",
+    "tiêu chí: không có",
+    "answer:",
+    "trạng thái: xong",
+    "hỏi: không",
+    "lựa chọn: không",
+    ...claim,
+    "nơi gây lỗi: apps/workbench/src/chat/conversation-store.ts:16",
+    "còn lại: không",
+    "evidence:",
+    kind === "blocked" ? "commits: không" : "commits: 9fe21c0 test: tái hiện khung tin nhắn trắng khi gán chat",
+    kind === "blocked" ? "files: không" : "files: apps/workbench/src/chat/reassign.test.ts",
+    `repro.verdict: ${verdict}`,
+    `repro.reason: ${reason}`,
+    "gates:",
+    "- nhánh: ok, đúng nhánh hango/fix/khung-tin-nhan-trang",
+    "- cây sạch: ok, không còn thay đổi chưa commit",
+    `- tái hiện: ${kind === "test-passed" ? "không ok" : "ok"}, ${reason}`,
+  ].join("\n");
+}
+
+/** Bản sửa sau tái hiện, từ ca thật 2026-12-25: mọi gate đạt, còn lint và typecheck thì chỉ AI repo tự báo. */
+export function fixedReport(attempt: 1 | 2): string {
+  return [
+    "route: coding",
+    `lần: ${attempt}`,
+    "",
+    "Bản yêu cầu:",
+    "ask: Sửa lỗi khung tin nhắn trắng sau khi hệ thống gán chat cho nhân viên đang mở chat đó.",
+    "",
+    "Bản chuyên môn:",
+    "engine: claude",
+    "mode: fix",
+    "branch: hango/fix/khung-tin-nhan-trang",
+    "worktree: /tmp/wt/app/ra_2",
+    "tiêu chí:",
+    "1. Test tái hiện chuyển từ fail sang pass.",
+    "answer:",
+    "trạng thái: xong",
+    "hỏi: không",
+    "lựa chọn: không",
+    "cách hiểu: không",
+    "đường chạy: sự kiện gán → onReassigned → clearDetail → useContactDetail",
+    "nguyên nhân: clearDetail xóa chi tiết của chat đang mở, hook không tải lại vì query đã có dữ liệu.",
+    "đã sửa: useContactDetail tự tải lại khi chi tiết của chat đang mở bị xóa.",
+    "tiêu chí: 1 → reassign.test.ts pass",
+    "kiểm tra: pnpm typecheck → sạch; pnpm lint → sạch; vitest file liên quan → pass",
+    "chạy thử: chưa chạy, cần tài khoản test; mở một chat rồi để hệ thống gán chat đó, khung tin nhắn phải còn",
+    "file: apps/workbench/src/chat/useContactDetail.ts",
+    "commit: df9578d",
+    "còn lại: không",
+    "evidence:",
+    "commits: 9fe21c0 test: tái hiện khung tin nhắn trắng khi gán chat; df9578d fix: tải lại chi tiết khi bị xóa",
+    "files: apps/workbench/src/chat/reassign.test.ts, apps/workbench/src/chat/useContactDetail.ts",
+    "check: pnpm --filter workbench exec vitest run src/chat (exit 0, 403 test pass)",
+    "repro.verdict: reproduced",
+    "repro.before: exit 1, 1",
+    "repro.after: exit 0",
+    "gates:",
+    "- nhánh: ok, đúng nhánh hango/fix/khung-tin-nhan-trang",
+    "- cây sạch: ok, không còn thay đổi chưa commit",
+    "- có commit: ok, 2 commit mới",
+    "- check: ok, exit 0",
+    "- test tái hiện: ok, fail trước khi sửa, pass sau khi sửa",
+    "- giữ nguyên test: ok, test tái hiện không bị đổi khi sửa",
+  ].join("\n");
+}
+
+/**
  * Bản check-bug mẫu từ ca thật 2026-12-22 (link trong trả lời nhanh mất sau khi gửi), đã bỏ tên người.
  * `complete: false` là đúng kiểu bản đã từng được cho pass: không xét bản phát hành, test, hay cách thử nhanh.
  */

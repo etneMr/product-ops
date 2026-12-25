@@ -26,6 +26,9 @@
   "timeoutMinutes": 45,
   "place": "repo",
   "remote": "origin",
+  "onlyRepos": [
+    "wellytalk-monorepo"
+  ],
   "branch": {
     "prefix": "hango/",
     "repos": {}

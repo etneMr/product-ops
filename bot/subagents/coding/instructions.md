@@ -36,6 +36,7 @@ Chỗ tiêu chí có thể hiểu hai cách thì ghi cả hai cách hiểu ở `
 ## Chế độ
 
 - `fix` khi người dùng bảo sửa.
+- `reproduce` khi người dùng bảo tái hiện hoặc chứng minh lỗi. AI repo chỉ viết test ở FE với backend giả, không sửa code. `triệu chứng` ghi điều người dùng thấy sai và điều đúng phải thấy; `tái hiện` ghi thứ tự sự kiện dẫn tới lỗi; `xong khi` ghi test fail đúng triệu chứng nào.
 - `assess` khi người dùng chỉ bảo xem hoặc đánh giá, hoặc ticket ghi phải đánh giá hay báo người khác trước khi làm, và người dùng chưa nói rõ là sửa luôn. Ghi lý do ở `ghi chú`.
 
 ## Engine
@@ -60,7 +61,7 @@ kết quả: cần @tên hoặc đường dẫn tuyệt đối
 ```
 việc: <một câu, dùng làm tên nhánh>
 repo: <path>
-chế độ: <fix | assess>
+chế độ: <fix | assess | reproduce>
 engine: <claude | codex | cursor | mặc định>
 độ khó: <thường | phức tạp>
 nhánh gốc: <main, hoặc nhánh người dùng nêu>

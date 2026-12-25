@@ -7,11 +7,13 @@ import { access, mkdir, readdir, readFile, realpath, stat, writeFile } from "nod
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { judgeFixed, runTest, testCommand, testEnv, verifyRepro, type Repro } from "./repro";
 import { runGit, WORK_BRANCH_PREFIX, workPrefixes, type GitMode } from "./source-trace/git";
 
 export type EngineId = "claude" | "codex" | "cursor";
 export const ENGINE_IDS: readonly EngineId[] = ["claude", "codex", "cursor"];
-export type Mode = "fix" | "assess";
+/** reproduce: chỉ viết test làm lộ lỗi, không sửa code. Sửa là bước sau, trên cùng job. */
+export type Mode = "fix" | "assess" | "reproduce";
 /** repo: sửa ngay trong checkout của owner, trên nhánh product-ops/* mới. worktree: worktree riêng của bot. */
 export type Place = "repo" | "worktree";
 export const PLACES: readonly Place[] = ["repo", "worktree"];
@@ -34,6 +36,8 @@ export type RepoAgentConfig = {
   place: Place;
   /** Remote để fetch nhánh gốc trước khi làm. */
   remote: string;
+  /** Repo được giao việc sửa code (tên hoặc path). Trống là không giới hạn. */
+  onlyRepos: string[];
   /** prefix: tiền tố nhánh của owner. repos: mẫu tên nhánh riêng cho repo (tên hoặc path). */
   branch: { prefix: string; repos: Record<string, string> };
   engines: Record<EngineId, EngineConfig>;
@@ -59,6 +63,8 @@ export type Job = {
   base: string;
   baseCommit: string;
   check: string;
+  /** Kết quả tái hiện do host kiểm. Có trước khi sửa thì sau khi sửa host chạy lại đúng test này. */
+  repro?: Repro;
   status: JobStatus;
   /** Loại việc cho tên nhánh (feat, fix, ...) và việc có phức tạp không (chọn model mạnh). */
   kind?: string;
@@ -79,6 +85,8 @@ export type Job = {
 
 const CONFIG_URL = new URL("../../repo-agents.json", import.meta.url);
 const BRIEF_URL = new URL("./repo-agent-brief.md", import.meta.url);
+const REPRO_BRIEF_URL = new URL("./repo-agent-reproduce-brief.md", import.meta.url);
+const FIX_AFTER_REPRO_URL = new URL("./repo-agent-fix-after-repro.md", import.meta.url);
 const CHECK_TIMEOUT_MS = 15 * 60 * 1000;
 const OUTPUT_TAIL = 4_000;
 
@@ -134,6 +142,7 @@ export function parseConfig(raw: unknown): RepoAgentConfig {
     timeoutMinutes: timeout,
     place,
     remote,
+    onlyRepos: stringList(value.onlyRepos),
     branch: { prefix: workPrefixes({ branchPrefix: prefix }).at(-1)!, repos: branchRepos },
     engines: parsedEngines,
   };
@@ -145,6 +154,12 @@ export async function loadConfig(): Promise<RepoAgentConfig> {
   } catch {
     return parseConfig({});
   }
+}
+
+/** Lý do repo này không được giao việc, hoặc undefined nếu được. */
+export function repoBlock(config: Pick<RepoAgentConfig, "onlyRepos">, repo: { path: string; name: string }): string | undefined {
+  if (config.onlyRepos.length === 0 || config.onlyRepos.some((item) => item === repo.name || item === repo.path)) return undefined;
+  return `Repo ${repo.name} chưa được phép giao cho AI sửa. Đang cho phép: ${config.onlyRepos.join(", ")}. Muốn thêm thì ghi vào onlyRepos trong repo-agents.json.`;
 }
 
 export type EngineChoice = { ok: true; engine: EngineId; reason: string } | { ok: false; error: string };
@@ -358,6 +373,17 @@ export function branchSlug(text: string): string {
   return slug || "viec";
 }
 
+/** Bản giao sửa cho phiên vừa tái hiện: test nào phải pass, và điều người dùng dặn thêm. */
+export async function fixAfterReproBrief(repro: Repro | undefined, note: string): Promise<string> {
+  const text = await readFile(fileURLToPath(FIX_AFTER_REPRO_URL), "utf8");
+  const proven = repro?.verdict === "reproduced";
+  return text
+    .replaceAll("{{command}}", proven ? repro.command : "chưa có")
+    .replaceAll("{{files}}", proven ? repro.files.join(", ") : "chưa có")
+    .replaceAll("{{proven}}", proven ? "đã tái hiện" : `chưa tái hiện được (${repro?.reason ?? "chưa kiểm"}), người dùng bảo sửa luôn`)
+    .replaceAll("{{note}}", () => note.trim() || "không");
+}
+
 export type Gate = { name: string; ok: boolean; note: string };
 
 /** Cổng của host: chỉ dựa trên git và exit code, không dựa trên lời agent. */
@@ -368,6 +394,8 @@ export function gates(input: {
   commits: number;
   dirty: string[];
   check?: { command: string; exitCode: number | null };
+  /** Cổng tái hiện do repro.ts tính. */
+  extra?: Gate[];
 }): Gate[] {
   const list: Gate[] = [];
   const onMain = input.branch === "main" || input.branch === "master";
@@ -377,8 +405,10 @@ export function gates(input: {
     note: input.branch === input.expectedBranch ? `đúng nhánh ${input.branch}` : `đang ở ${input.branch || "(detached)"}, cần ${input.expectedBranch}`,
   });
   if (input.mode === "fix") {
-    list.push({ name: "commit", ok: input.commits > 0, note: `${input.commits} commit mới so với nhánh gốc` });
-    list.push({ name: "cây sạch", ok: input.dirty.length === 0, note: input.dirty.length === 0 ? "không còn thay đổi chưa commit" : `còn: ${input.dirty.slice(0, 8).join(", ")}` });
+    list.push({ name: "commit", ok: input.commits > 0, note: `${input.commits} commit mới ${input.extra?.length ? "sau commit tái hiện" : "so với nhánh gốc"}` });
+    list.push(cleanTree(input.dirty));
+  } else if (input.mode === "reproduce") {
+    list.push(cleanTree(input.dirty));
   } else {
     list.push({
       name: "không sửa",
@@ -386,6 +416,7 @@ export function gates(input: {
       note: input.commits === 0 && input.dirty.length === 0 ? "chế độ đánh giá, không đụng file" : "chế độ đánh giá nhưng đã sửa hoặc commit",
     });
   }
+  list.push(...(input.extra ?? []));
   if (input.check !== undefined) {
     list.push({
       name: "kiểm tra",
@@ -394,6 +425,10 @@ export function gates(input: {
     });
   }
   return list;
+}
+
+function cleanTree(dirty: string[]): Gate {
+  return { name: "cây sạch", ok: dirty.length === 0, note: dirty.length === 0 ? "không còn thay đổi chưa commit" : `còn: ${dirty.slice(0, 8).join(", ")}` };
 }
 
 // ===== tác động phụ =====
@@ -492,7 +527,12 @@ async function resolveBase(repoPath: string, wanted: string | undefined, remote:
   if (!pinned) {
     const name = wanted?.trim().replace(new RegExp(`^${remote}/`), "") || "main";
     const fetched = await git(repoPath, ["fetch", "--no-tags", "--quiet", remote, name], { mode: "work", timeoutMs: 120_000 });
-    if (fetched.code !== 0) return { ok: false, error: `Không fetch được ${remote}/${name}: ${fetched.stderr.trim().split("\n").slice(-2).join(" ").slice(0, 300)}` };
+    if (fetched.code !== 0) {
+      // Không tự lùi về bản cũ: người dùng phải biết và chọn.
+      const local = (await git(repoPath, ["log", "-1", "--format=%h %cs", `${remote}/${name}`])).stdout.trim().split(" ");
+      const offer = local.length === 2 ? ` Bản ${remote}/${name} có sẵn trên máy là ${local[0]}, ngày ${local[1]}: người dùng đồng ý dùng bản đó thì prepare lại với base ${name}@${local[0]}.` : "";
+      return { ok: false, error: `Không fetch được ${remote}/${name}: ${fetched.stderr.trim().split("\n").slice(-2).join(" ").slice(0, 300)}.${offer}` };
+    }
     const commit = await git(repoPath, ["rev-parse", "--verify", "--quiet", `${remote}/${name}^{commit}`]);
     if (commit.code !== 0) return { ok: false, error: `Fetch xong nhưng không thấy ${remote}/${name}.` };
     return { ok: true, base: `${remote}/${name}`, baseCommit: commit.stdout.trim() };
@@ -536,8 +576,8 @@ export async function loadJob(id: string): Promise<Job | undefined> {
   }
 }
 
-export async function loadTemplate(): Promise<string> {
-  return readFile(fileURLToPath(BRIEF_URL), "utf8");
+export async function loadTemplate(mode: Mode = "fix"): Promise<string> {
+  return readFile(fileURLToPath(mode === "reproduce" ? REPRO_BRIEF_URL : BRIEF_URL), "utf8");
 }
 
 const watchers = new Map<string, NodeJS.Timeout>();
@@ -807,6 +847,8 @@ export type Evidence = {
   diffStat: string;
   dirty: string[];
   check?: { command: string; exitCode: number | null; tail: string };
+  /** Test tái hiện host tự chạy: trước khi sửa, và sau khi sửa nếu đã sửa. */
+  repro?: Repro;
   gates: Gate[];
 };
 
@@ -819,9 +861,25 @@ export async function collectEvidence(job: Job, runCheck: boolean): Promise<Evid
   const files = lines((await git(cwd, ["diff", "--name-only", range])).stdout);
   const diffStat = (await git(cwd, ["diff", "--stat", range])).stdout.trim().slice(-OUTPUT_TAIL);
   const dirty = lines((await git(cwd, ["status", "--porcelain"])).stdout).filter((line) => !/\snode_modules\/?$/.test(line));
+  const commitsAfterRepro = job.repro?.verdict === "reproduced" ? lines((await git(cwd, ["log", "--oneline", `${job.repro.head}..HEAD`])).stdout).length : undefined;
+  let repro = job.repro;
+  let extra: Gate[] | undefined;
+  if (runCheck && job.mode === "reproduce") {
+    const checked = await verifyRepro({ answer: job.text ?? "", cwd, changed: files, head });
+    repro = checked.repro;
+    extra = [checked.gate];
+  } else if (runCheck && job.mode === "fix" && job.repro?.verdict === "reproduced") {
+    const command = testCommand(job.repro.command);
+    const ran = command.ok ? await runTest(command, cwd) : { exitCode: null, timedOut: false, output: command.error };
+    const touched = lines((await git(cwd, ["diff", "--name-only", `${job.repro.head}..HEAD`, "--", ...job.repro.files])).stdout);
+    const checked = judgeFixed(job.repro, ran, touched);
+    repro = checked.repro;
+    extra = checked.gates;
+  }
   let check: Evidence["check"];
-  if (runCheck && job.check.trim() !== "") {
-    const ran = await exec("/bin/sh", ["-c", job.check], cwd, CHECK_TIMEOUT_MS);
+  // Lúc tái hiện, test mới phải fail nên kiểm tra chung của repo chưa có nghĩa.
+  if (runCheck && job.mode !== "reproduce" && job.check.trim() !== "") {
+    const ran = await exec("/bin/sh", ["-c", job.check], cwd, CHECK_TIMEOUT_MS, testEnv());
     check = { command: job.check, exitCode: ran.code, tail: `${ran.stdout}\n${ran.stderr}`.trim().slice(-OUTPUT_TAIL) };
   }
   return {
@@ -832,7 +890,8 @@ export async function collectEvidence(job: Job, runCheck: boolean): Promise<Evid
     diffStat,
     dirty,
     check,
-    gates: gates({ mode: job.mode, branch, expectedBranch: job.branch, commits: commits.length, dirty, check }),
+    ...(repro ? { repro } : {}),
+    gates: gates({ mode: job.mode, branch, expectedBranch: job.branch, commits: commitsAfterRepro ?? commits.length, dirty, check, extra }),
   };
 }
 
@@ -866,9 +925,9 @@ function killTree(job: Pick<Job, "pid" | "pgid">): void {
 
 type ExecResult = { code: number | null; stdout: string; stderr: string };
 
-function exec(command: string, args: string[], cwd: string, timeout = 60_000): Promise<ExecResult> {
+function exec(command: string, args: string[], cwd: string, timeout = 60_000, env = process.env): Promise<ExecResult> {
   return new Promise((resolve) => {
-    execFile(command, args, { cwd, timeout, maxBuffer: 10 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(command, args, { cwd, timeout, env, maxBuffer: 10 * 1024 * 1024 }, (error, stdout, stderr) => {
       const code = error === null ? 0 : typeof error.code === "number" ? error.code : null;
       resolve({ code, stdout: String(stdout), stderr: String(stderr) });
     });

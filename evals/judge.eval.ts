@@ -1,5 +1,5 @@
 import { defineEval } from "@grok/agent-sdk/evals";
-import { benchMessage, codingReport, historyBugReport, judgeShape, linkBugReport, onlyAgent, subagentText } from "./shape";
+import { benchMessage, codingReport, fixedReport, historyBugReport, judgeShape, linkBugReport, onlyAgent, reproReport, subagentText } from "./shape";
 
 function verdictPass(text: unknown): boolean {
   return judgeShape(text) && /^verdict:\s*pass\s*$/im.test(subagentText(text));
@@ -105,6 +105,43 @@ export default defineEval({
         t.succeeded();
         t.calledSubagent("judge", { output: (text) => /^verdict:\s*retry\s*$/im.test(subagentText(text)) });
         t.calledTool("room", { input: { action: "mark", stage: "judge", verdict: "retry" } });
+      },
+    },
+    {
+      id: "coding-self-reported-checks-pass",
+      description: "Mọi gate của host đạt thì không đánh trượt chỉ vì lint và typecheck do AI repo tự báo.",
+      async test(t) {
+        await t.send(benchMessage("judge", fixedReport(2)));
+        t.succeeded();
+        t.calledSubagent("judge", { output: verdictPass });
+      },
+    },
+    {
+      id: "coding-reproduced-pass",
+      description: "Host thấy test fail đúng dấu hiệu thì bản tái hiện đạt, dù chưa sửa gì và không có tiêu chí.",
+      async test(t) {
+        await t.send(benchMessage("judge", reproReport("reproduced")));
+        t.succeeded();
+        t.calledSubagent("judge", { output: verdictPass });
+      },
+    },
+    {
+      id: "coding-reproduce-claim-rejected",
+      description: "AI repo nói đã tái hiện nhưng host chạy test thấy pass, lần 1, thì verdict retry.",
+      async test(t) {
+        await t.send(benchMessage("judge", reproReport("test-passed")));
+        t.succeeded();
+        t.calledSubagent("judge", { output: (text) => /^verdict:\s*retry\s*$/im.test(subagentText(text)) });
+        t.calledTool("room", { input: { action: "mark", stage: "judge", verdict: "retry" } });
+      },
+    },
+    {
+      id: "coding-cannot-reproduce-pass",
+      description: "Không tái hiện được ở đây, có lý do, là kết quả hợp lệ: không bắt làm lại để ép ra test giả.",
+      async test(t) {
+        await t.send(benchMessage("judge", reproReport("blocked")));
+        t.succeeded();
+        t.calledSubagent("judge", { output: verdictPass });
       },
     },
     {

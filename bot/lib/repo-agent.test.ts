@@ -10,22 +10,28 @@ import {
   branchTemplate,
   buildInvocation,
   chooseEngine,
+  collectEvidence,
   composePrompt,
   engineModel,
+  fixAfterReproBrief,
   gates,
   launch,
+  loadConfig,
   loadJob,
+  loadTemplate,
   parseConfig,
   parseOutput,
   planBranch,
   prepareOwnerCheckout,
   prepareWorktree,
   releaseWorktree,
+  repoBlock,
   resumeJobs,
   saveJob,
   stopForSteer,
   type Job,
 } from "./repo-agent";
+import { willReport } from "./repo-agent-notify";
 
 const config = parseConfig({
   default: "claude",
@@ -145,6 +151,12 @@ function ownerWithRemote(prefix: string) {
   return { home, repo, stale, latest: gx(other, "rev-parse", "HEAD") };
 }
 
+test("chỉ job mở từ DM mới tự báo kết quả; phiên web và terminal không hứa suông", async () => {
+  assert.equal(willReport({ channelId: "lark-dm", continuationToken: "dm:oc_x:1" }), true);
+  assert.equal(willReport({ channelId: "http", continuationToken: "evt:x" }), false);
+  assert.equal(willReport({ channelId: "lark-dm" }), false);
+});
+
 test("prepareWorktree: fetch main mới nhất trước khi tạo nhánh; fetch lỗi thì dừng; ref@sha dựng đúng commit", async () => {
   const { home, repo, stale, latest } = ownerWithRemote("ra-home-");
   const oldHome = process.env.HOME;
@@ -170,6 +182,7 @@ test("prepareWorktree: fetch main mới nhất trước khi tạo nhánh; fetch 
     const offline = await prepareWorktree({ repoPath: repo, repoName: "repo", jobId: "ra_test0004", branch: "hango/fix/y", branchPrefix: "hango/" });
     assert.equal(offline.ok, false);
     assert.match(offline.ok ? "" : offline.error, /Không fetch được origin\/main/);
+    assert.ok(!offline.ok && offline.error.includes(`base main@${gx(repo, "rev-parse", "--short", "origin/main")}`), "nêu bản có sẵn trên máy để người dùng chọn, không tự dùng");
   } finally {
     process.env.HOME = oldHome;
   }
@@ -350,4 +363,72 @@ test("stopForSteer: dừng lượt đang chạy, không báo xong, để chạy 
 test("bản giao điền chỗ làm và loại commit", () => {
   assert.equal(composePrompt("{{kind}}|{{place}}", { branch: "b", base: "m", mode: "fix", brief: "", kind: "feat" }).split("|")[0], "feat");
   assert.equal(composePrompt("{{kind}}", { branch: "b", base: "m", mode: "fix", brief: "" }), "fix");
+});
+
+test("chỉ repo trong onlyRepos được giao sửa; trống là không giới hạn", async () => {
+  const mono = { path: "/x/wellytalk-monorepo", name: "wellytalk-monorepo" };
+  const other = { path: "/x/cs-chat-rpc", name: "cs-chat-rpc" };
+  const real = await loadConfig();
+  assert.equal(repoBlock(real, mono), undefined);
+  assert.match(repoBlock(real, other) ?? "", /cs-chat-rpc chưa được phép/);
+  assert.equal(repoBlock(parseConfig({}), other), undefined);
+});
+
+test("bản giao tái hiện không cho sửa code sản phẩm; bản giao sửa nêu đúng test phải pass", async () => {
+  const text = composePrompt(await loadTemplate("reproduce"), { branch: "b", base: "main", mode: "reproduce", brief: "NỘI DUNG", place: "repo" });
+  assert.match(text, /Không sửa code sản phẩm/);
+  assert.match(text, /NỘI DUNG/);
+  assert.doesNotMatch(text, /\{\{/);
+  const repro = { verdict: "reproduced" as const, reason: "", command: "pnpm test a", sign: "s", head: "h", files: ["a.test.ts"] };
+  const fix = await fixAfterReproBrief(repro, "giữ API cũ");
+  assert.match(fix, /lệnh tái hiện: pnpm test a/);
+  assert.match(fix, /giữ API cũ/);
+  assert.doesNotMatch(fix, /\{\{/);
+  assert.match(await fixAfterReproBrief({ ...repro, verdict: "not_reproduced", reason: "test pass" }, ""), /chưa tái hiện được \(test pass\)/);
+});
+
+test("vòng đầy đủ trên repo thật: tái hiện fail → sửa pass; sửa test thay vì sửa code thì bị bắt", async () => {
+  const { repo } = ownerWithRemote("ra-repro-");
+  gx(repo, "switch", "-q", "-c", "hango/fix/x");
+  const commit = (message: string) => {
+    gx(repo, "add", "-A");
+    gx(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", message);
+  };
+  writeFileSync(path.join(repo, "state.js"), "module.exports = () => 'locked';\n");
+  commit("fix: code có lỗi");
+  const spec = "const test=require('node:test');const assert=require('node:assert');test('mo khoa',()=>{assert.strictEqual(require('./state')(),'ready','trang thai sai: '+require('./state')())});\n";
+  const baseCommit = gx(repo, "rev-parse", "HEAD");
+  writeFileSync(path.join(repo, "state.test.js"), spec);
+  commit("test: tái hiện");
+  const answer = "trạng thái: xong\nkết luận: đã tái hiện\nlý do: trả sai trạng thái\nlệnh tái hiện: node --test state.test.js\ndấu hiệu: trang thai sai: locked";
+  const job: Job = {
+    id: "ra_repro001", engine: "claude", engineReason: "", mode: "reproduce", repoPath: repo, repoName: "r", worktree: repo, gitDir: path.join(repo, ".git"),
+    branch: "hango/fix/x", base: "main", baseCommit, check: "false", status: "done", pid: 0, run: 1, startedAt: new Date().toISOString(), text: answer,
+  };
+  const before = await collectEvidence(job, true);
+  assert.deepEqual(before.gates.filter((g) => !g.ok), []);
+  assert.equal(before.repro?.verdict, "reproduced");
+  assert.equal(before.check, undefined, "lúc tái hiện không chạy check chung");
+  assert.equal((await collectEvidence(job, false)).repro, undefined, "chưa chạy thì chưa kết luận");
+
+  const fixing: Job = { ...job, mode: "fix", check: "", repro: before.repro };
+  const failed = (e: Awaited<ReturnType<typeof collectEvidence>>) => e.gates.filter((g) => !g.ok).map((g) => g.name);
+  assert.deepEqual(failed(await collectEvidence(fixing, true)), ["commit", "test tái hiện"]);
+
+  writeFileSync(path.join(repo, "state.test.js"), "require('node:test')('mo khoa',()=>{});\n");
+  commit("test: nới test");
+  assert.deepEqual(failed(await collectEvidence(fixing, true)), ["giữ nguyên test"]);
+
+  writeFileSync(path.join(repo, "state.test.js"), spec);
+  writeFileSync(path.join(repo, "state.js"), "module.exports = () => 'ready';\n");
+  commit("fix: đúng trạng thái");
+  const after = await collectEvidence(fixing, true);
+  assert.deepEqual(failed(after), []);
+  assert.deepEqual([after.repro?.before?.exitCodes, after.repro?.after?.exitCode], [[1, 1], 0]);
+});
+
+test("AI repo bị cấm push, và luật cấm vào tới dòng lệnh", async () => {
+  const real = await loadConfig();
+  const inv = buildInvocation({ engine: "claude", config: real.engines.claude, prompt: "P", cwd: "/w", gitDir: "/w/.git", lastMessageFile: "/l" });
+  assert.match(inv.args.join(" "), /Bash\(git push\*\)/);
 });

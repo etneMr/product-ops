@@ -4,8 +4,6 @@ import { dmEdit, dmFollowUp, dmPost } from "./dm-listener";
 import { engineProgressText, TranscriptTail, type EngineStep } from "./engine-transcript";
 import { claudeTranscript, loadJob, type Job } from "./repo-agent";
 
-export type ChannelSend = (channelId: string, message: string, options?: { continuationToken?: string }) => Promise<unknown>;
-
 const DM_CHANNEL = "lark-dm";
 
 export function jobNotice(job: Job): string {
@@ -16,18 +14,12 @@ export function jobNotice(job: Job): string {
   return `${head} đã ${job.status === "done" ? "xong" : job.status}. Gọi repo-agent với action result và jobId ${job.id}, rồi đi tiếp bước coding của skill intake.`;
 }
 
-export async function deliverJobNotice(job: Job, send?: ChannelSend): Promise<{ ok: boolean; error?: string }> {
-  const channelId = job.channelId;
-  const token = job.continuationToken ?? "";
-  const message = jobNotice(job);
-  if (channelId === DM_CHANNEL && token !== "") return dmFollowUp(message, token, `${job.id}-${job.run}-${job.status}`);
-  if (!channelId || send === undefined) return { ok: false, error: "job không ghi channel để báo" };
-  try {
-    await send(channelId, message, token === "" ? undefined : { continuationToken: token });
-    return { ok: true };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
-  }
+/** Chỉ DM tự mở được lượt báo kết quả. SDK không cho tool nối tiếp một phiên web hay terminal: ở đó người dùng hỏi lại. */
+export const willReport = (job: Pick<Job, "channelId" | "continuationToken">): boolean => job.channelId === DM_CHANNEL && !!job.continuationToken;
+
+export async function deliverJobNotice(job: Job): Promise<{ ok: boolean; error?: string }> {
+  if (!willReport(job)) return { ok: false, error: "job không mở từ DM, người dùng tự hỏi kết quả" };
+  return dmFollowUp(jobNotice(job), job.continuationToken!, `${job.id}-${job.run}-${job.status}`);
 }
 
 // ===== tiến độ AI repo trên Lark =====

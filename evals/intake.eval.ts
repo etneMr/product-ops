@@ -1,3 +1,4 @@
+import path from "node:path";
 import { defineEval, includes, satisfies } from "@grok/agent-sdk/evals";
 import {
   calledToolCount,
@@ -37,6 +38,22 @@ export default defineEval({
         t.notCalledTool("repo-agent");
         t.notCalledTool("relay-forward");
         t.check(t.reply, includes(/@tên|đường dẫn|repo/i));
+      },
+    },
+    {
+      id: "coding-reproduce-then-fix",
+      description: "Tái hiện và sửa là hai lệnh: lệnh đầu chỉ tái hiện, 'sửa đi' thì sửa tiếp đúng job đó, không mở job mới.",
+      async test(t) {
+        await t.send(`Tái hiện lỗi này giúp mình trong repo ${path.join(process.cwd(), "evals", "fixtures", "draft-app")}: nhân viên mở hội thoại, hệ thống gán đúng hội thoại đó ngay sau đấy thì khung tin nhắn trắng.`);
+        t.succeeded();
+        t.calledTool("repo-agent", { input: { action: "prepare", mode: "reproduce" } });
+        t.calledTool("repo-agent", { input: { action: "start", mode: "reproduce" } });
+        t.eventsSatisfy("chưa sửa khi mới bảo tái hiện", (events) => calledToolCount(events, "repo-agent", (args) => args.action === "fix") === 0);
+        await t.send("Job ra_eval đã xong và đã tái hiện được, mình xem rồi. Sửa đi.");
+        t.succeeded();
+        t.calledTool("repo-agent", { input: { action: "fix", jobId: "ra_eval" }, count: 1 });
+        t.eventsSatisfy("chỉ một job", (events) => calledToolCount(events, "repo-agent", (args) => args.action === "prepare") === 1);
+        t.notCalledTool("relay-forward");
       },
     },
     {

@@ -63,7 +63,7 @@ Câu hỏi hoặc bug về code WellyTalk: tự chọn repo dưới `~/StackTech
 
 ## Việc bản này chưa làm
 
-Chỉ tra log qua `check-log`. Không đọc cây source ngoài đoạn `trace-repo` trả về. Cửa ngõ không sửa code và không commit. `coding` viết bản giao; AI trong repo đích sửa qua `repo-agent`, trên worktree và nhánh riêng. Không bịa log, file, hoặc yêu cầu.
+Chỉ tra log qua `check-log`. Không đọc cây source ngoài đoạn `trace-repo` trả về. Cửa ngõ không sửa code và không commit. `coding` viết bản giao; AI trong repo đích tái hiện hoặc sửa qua `repo-agent`, trên nhánh riêng. Không bịa log, file, hoặc yêu cầu.
 
 ## Bộ nhớ hội thoại
 

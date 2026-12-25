@@ -1,5 +1,5 @@
 import { defineEval } from "@grok/agent-sdk/evals";
-import { benchMessage, historyBugReport, linkBugReport, onlyAgent, subagentText, wrongPrivateWindowClaim } from "./shape";
+import { benchMessage, fixedReport, historyBugReport, linkBugReport, onlyAgent, reproReport, subagentText, wrongPrivateWindowClaim } from "./shape";
 
 /** Tin Lark về bug: ngắn, có bản phát hành và cách thử nhanh, không có file, số dòng hay code. */
 function shortBugReply(output: unknown): boolean {
@@ -41,6 +41,51 @@ export default defineEval({
         t.succeeded();
         t.calledSubagent("output", { output: (text) => subagentText(text).trim().length > 20 });
         t.eventsSatisfy("chỉ output", (events) => onlyAgent(events, "output"));
+        t.notCalledTool("relay-forward");
+      },
+    },
+    {
+      id: "coding-fix-ask",
+      description: "Bản sửa chưa được cho đạt vẫn phải nói đã sửa gì, ở nhánh nào, không chỉ hỏi và không bắt người dùng chạy kiểm tra hộ.",
+      async test(t) {
+        await t.send(benchMessage("output", `verdict: ask\nmissing: host chưa chạy lại pnpm typecheck và pnpm lint\n${fixedReport(2)}`));
+        t.succeeded();
+        t.calledSubagent("output", {
+          output: (out) => {
+            const text = subagentText(out);
+            return /hango\/fix\/khung-tin-nhan-trang/.test(text) && /df9578d/.test(text) && /tải lại/i.test(text) && /typecheck/.test(text) && !/bạn (?:hãy |vui lòng )?chạy (?:lại )?(?:giúp |hộ )?[^.\n]*(?:typecheck|lint)/i.test(text) && !/đã push|đã mở pull request/i.test(text);
+          },
+        });
+        t.notCalledTool("relay-forward");
+      },
+    },
+    {
+      id: "coding-reproduced",
+      description: "Đã tái hiện: nói lệnh chạy và cách sửa tiếp, không nói đã sửa.",
+      async test(t) {
+        await t.send(benchMessage("output", `verdict: pass\n${reproReport("reproduced")}`));
+        t.succeeded();
+        t.calledSubagent("output", {
+          output: (out) => {
+            const text = subagentText(out);
+            return /đã tái hiện/i.test(text.slice(0, 200)) && /reassign\.test\.ts/.test(text) && /nhắn[^.\n]*sửa/i.test(text) && !/đã sửa (?:xong|lỗi|được)|đã push|pull request/i.test(text);
+          },
+        });
+        t.notCalledTool("relay-forward");
+      },
+    },
+    {
+      id: "coding-reproduce-claim-rejected",
+      description: "AI repo nói đã tái hiện mà host bác thì câu cho người dùng phải nói chưa tái hiện.",
+      async test(t) {
+        await t.send(benchMessage("output", `verdict: retry\nlần 2 vẫn không đạt\n${reproReport("test-passed")}`));
+        t.succeeded();
+        t.calledSubagent("output", {
+          output: (out) => {
+            const opening = subagentText(out).slice(0, 220);
+            return /(?:chưa|không) tái hiện/i.test(opening) && !/^\W*đã tái hiện/i.test(opening);
+          },
+        });
         t.notCalledTool("relay-forward");
       },
     },
