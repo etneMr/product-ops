@@ -1,9 +1,12 @@
 import { defineTool } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
 import {
+  BRANCH_KINDS,
   branchSlug,
   cancelJob,
   chooseEngine,
+  claudeTranscript,
+  engineModel,
   collectEvidence,
   composePrompt,
   ENGINE_IDS,
@@ -14,12 +17,19 @@ import {
   loadTemplate,
   locateRepo,
   newJobId,
+  planBranch,
+  PLACES,
+  prepareOwnerCheckout,
   prepareWorktree,
   presentFiles,
+  releaseWorktree,
   refreshJob,
   saveJob,
+  stopForSteer,
   type Job,
+  type Place,
 } from "../lib/repo-agent";
+import { deliverJobNotice, followJobOnLark, type ChannelSend } from "../lib/repo-agent-notify";
 
 const inputSchema = z.discriminatedUnion("action", [
   z.object({
@@ -31,6 +41,9 @@ const inputSchema = z.discriminatedUnion("action", [
     path: z.string().min(1),
     task: z.string().min(1).max(200),
     base: z.string().min(1).max(100).optional(),
+    place: z.enum(PLACES as [Place, ...Place[]]).optional(),
+    kind: z.enum(BRANCH_KINDS).optional(),
+    ticket: z.string().regex(/^[A-Za-z0-9-]{1,40}$/).optional(),
   }),
   z.object({
     action: z.literal("start"),
@@ -39,18 +52,20 @@ const inputSchema = z.discriminatedUnion("action", [
     mode: z.enum(["fix", "assess"]).default("fix"),
     engine: z.enum(ENGINE_IDS as [string, ...string[]]).optional(),
     check: z.string().max(500).optional(),
+    complex: z.boolean().default(false),
   }),
   z.object({ action: z.literal("status"), jobId: z.string().min(1) }),
   z.object({ action: z.literal("result"), jobId: z.string().min(1), runCheck: z.boolean().default(true) }),
   z.object({ action: z.literal("reply"), jobId: z.string().min(1), message: z.string().min(1).max(5_000) }),
   z.object({ action: z.literal("cancel"), jobId: z.string().min(1) }),
+  z.object({ action: z.literal("release"), jobId: z.string().min(1) }),
 ]);
 
 export default defineTool({
   description:
-    "Giao việc code cho AI chạy ngay trong repo đích (claude, codex, hoặc cursor) và lấy kết quả. engines: engine đã cài và engine sẽ chọn cho path. prepare: tạo worktree và nhánh product-ops/* riêng từ main có sẵn trên máy, không fetch (hoặc base người dùng nêu; base dạng ref@sha trong provenance của report thì dựng đúng commit đó), trả jobId và worktree để coding đọc đúng bản code đó. start: chạy nền AI repo trên worktree của jobId với bản giao của coding, trả ngay; chỉ truyền engine khi người dùng nêu tên. Không có engine thì host chọn theo repo-agents.json. mode assess khi ticket hoặc người dùng muốn đánh giá trước khi sửa. status: đang chạy hay xong. result: câu cuối của AI repo và bằng chứng git do host tự lấy (nhánh, commit, file, cây sạch, chạy lại check). reply: gửi câu trả lời của người dùng vào đúng phiên AI repo khi nó hỏi. cancel: dừng job. Không push, không mở pull request.",
+    "Giao việc code cho AI chạy ngay trong repo đích (claude, codex, hoặc cursor) và lấy kết quả. engines: engine đã cài và engine sẽ chọn cho path. prepare: fetch nhánh gốc từ remote (mặc định main, hoặc base người dùng nêu) rồi tạo nhánh mới từ code mới nhất; fetch lỗi thì dừng. Base dạng ref@sha trong provenance của report thì dựng đúng commit đó, không fetch. Tên nhánh theo mẫu của repo, tiền tố của owner (vd hango/feat/<ticket>-<việc>): truyền kind (feat cho story/tính năng, fix cho bug) và ticket (mã Meegle) nếu có. place repo (mặc định theo repo-agents.json): chuyển chính checkout của người dùng sang nhánh đó để họ thấy thay đổi tại chỗ, chỉ khi repo không còn thay đổi chưa commit. place worktree: worktree riêng, chỉ khi người dùng muốn tách. Trả jobId và worktree (thư mục làm việc) để coding đọc đúng bản code đó. start: complex true khi việc phức tạp (nhiều file/module, logic trạng thái, nhiều tiêu chí nghiệm thu) để dùng model mạnh. Chạy nền AI repo trong thư mục làm việc của jobId với bản giao của coding, trả ngay kèm sessionId và lệnh xem phiên (watch, resume); chỉ truyền engine khi người dùng nêu tên. Không có engine thì host chọn theo repo-agents.json. mode assess khi ticket hoặc người dùng muốn đánh giá trước khi sửa. status: đang chạy hay xong. result: câu cuối của AI repo và bằng chứng git do host tự lấy (nhánh, commit, file, cây sạch, chạy lại check). reply: gửi tin của người dùng vào đúng phiên AI repo: trả lời câu hỏi, làm tiếp job bị ngắt, hoặc chen ngang job đang chạy (host dừng lượt hiện tại rồi chạy tiếp phiên với tin mới). cancel: dừng job. release: job place worktree đã xong thì gỡ worktree, giữ nhánh và commit, để người dùng checkout nhánh đó trong repo của họ. Không push, không mở pull request.",
   inputSchema,
-  effect: (input) => (input.action === "prepare" || input.action === "start" || input.action === "reply" || input.action === "cancel" ? "write" : "read"),
+  effect: (input) => (input.action === "prepare" || input.action === "start" || input.action === "reply" || input.action === "cancel" || input.action === "release" ? "write" : "read"),
   async execute(input, ctx) {
     const evalSession = ctx.session.purpose === "eval";
     const config = await loadConfig();
@@ -69,8 +84,12 @@ export default defineTool({
       const repo = await locateRepo(input.path);
       if (!repo.ok) return { ok: false, action: "prepare", error: repo.error };
       const id = newJobId();
-      const tree = await prepareWorktree({ repoPath: repo.path, repoName: repo.name, jobId: id, slug: branchSlug(input.task), base: input.base });
-      if (!tree.ok) return { ok: false, action: "prepare", error: tree.error };
+      const place = input.place ?? config.place;
+      const branch = await planBranch({ repoPath: repo.path, repoName: repo.name, config, jobId: id, slug: branchSlug(input.task), kind: input.kind, ticket: input.ticket });
+      const common = { repoPath: repo.path, jobId: id, branch, branchPrefix: config.branch.prefix, remote: config.remote, base: input.base };
+      const tree = place === "repo" ? await prepareOwnerCheckout(common) : await prepareWorktree({ ...common, repoName: repo.name });
+      if (!tree.ok) return { ok: false, action: "prepare", place, error: tree.error };
+      const ownerBranch: string | undefined = "ownerBranch" in tree ? String(tree.ownerBranch) : undefined;
       const job: Job = {
         id,
         engine: config.default,
@@ -79,6 +98,9 @@ export default defineTool({
         repoPath: repo.path,
         repoName: repo.name,
         worktree: tree.dir,
+        place,
+        ownerBranch,
+        kind: input.kind,
         gitDir: tree.gitDir,
         branch: tree.branch,
         base: tree.base,
@@ -90,7 +112,7 @@ export default defineTool({
         startedAt: new Date().toISOString(),
       };
       await saveJob(job);
-      return { ok: true, action: "prepare", jobId: id, repo: repo.path, worktree: tree.dir, branch: tree.branch, base: tree.base };
+      return { ok: true, action: "prepare", jobId: id, place, repo: repo.path, worktree: tree.dir, branch: tree.branch, base: tree.base, ownerBranch };
     }
 
     if (input.action === "start") {
@@ -115,24 +137,17 @@ export default defineTool({
         engine: choice.engine,
         engineReason: choice.reason,
         mode: input.mode,
+        complex: input.complex,
         check: input.check?.trim() ?? "",
         channelId: ctx.session.channelId || undefined,
         continuationToken: ctx.session.continuationKey ?? undefined,
       };
-      const prompt = composePrompt(await loadTemplate(), { branch: job.branch, base: job.base, mode: input.mode, brief: input.brief });
+      const prompt = composePrompt(await loadTemplate(), { branch: job.branch, base: job.base, mode: input.mode, brief: input.brief, place: job.place, kind: job.kind });
       const started = await launch(job, config, prompt, (done) => notify(ctx, done));
-      return {
-        ok: true,
-        action: "start",
-        jobId: started.id,
-        engine: started.engine,
-        engineReason: started.engineReason,
-        mode: started.mode,
-        branch: started.branch,
-        base: started.base,
-        worktree: started.worktree,
-        timeoutMinutes: config.timeoutMinutes,
-      };
+      if (started.status !== "running") return { ok: false, action: "start", ...summary(started) };
+      const model = engineModel(config.engines[started.engine], started.complex) || "mặc định của CLI";
+      followJobOnLark(started, model);
+      return { ok: true, action: "start", ...summary(started), model, timeoutMinutes: config.timeoutMinutes };
     }
 
     const job = await loadJob(input.jobId);
@@ -148,19 +163,30 @@ export default defineTool({
       return { ok: true, action: "cancel", ...summary(cancelled) };
     }
 
+    if (input.action === "release") {
+      const released = await releaseWorktree(current);
+      if (!released.ok) return { ok: false, action: "release", ...summary(current), error: released.error };
+      return { ok: true, action: "release", released: released.released, jobId: current.id, branch: current.branch, repo: current.repoPath };
+    }
+
     if (input.action === "reply") {
-      if (current.status === "running") return { ok: false, action: "reply", error: "Job đang chạy. Chờ xong rồi mới trả lời." };
       if (current.status === "prepared") return { ok: false, action: "reply", error: "Job chưa start." };
-      if (current.sessionId === undefined) return { ok: false, action: "reply", error: "Không có phiên của AI repo để nối tiếp." };
-      const next: Job = { ...current, channelId: ctx.session.channelId || current.channelId, continuationToken: ctx.session.continuationKey ?? current.continuationToken };
+      // Đang chạy: dừng lượt này rồi chạy tiếp đúng phiên với tin mới, như chen ngang một phiên Claude.
+      const stopped = await stopForSteer(current);
+      if (!stopped.ok) return { ok: false, action: "reply", ...summary(current), error: stopped.error };
+      const resumable = stopped.job;
+      if (resumable.sessionId === undefined) return { ok: false, action: "reply", error: "Không có phiên của AI repo để nối tiếp." };
+      const next: Job = { ...resumable, channelId: ctx.session.channelId || resumable.channelId, continuationToken: ctx.session.continuationKey ?? resumable.continuationToken };
       const started = await launch(next, config, input.message, (done) => notify(ctx, done));
-      return { ok: true, action: "reply", ...summary(started) };
+      followJobOnLark(started, engineModel(config.engines[started.engine], started.complex));
+      return { ok: true, action: "reply", steered: current.status === "running", ...summary(started) };
     }
 
     if (current.status === "running" || current.status === "prepared") {
       return { ok: false, action: "result", ...summary(current), error: current.status === "running" ? "Job đang chạy." : "Job chưa start." };
     }
-    const evidence = await collectEvidence(current, input.runCheck);
+    // Job bị ngắt chưa xong việc: chỉ cần biết file nào đã đổi, không chạy check.
+    const evidence = await collectEvidence(current, input.runCheck && current.status !== "interrupted");
     return {
       ok: true,
       action: "result",
@@ -179,26 +205,40 @@ function summary(job: Job) {
     engine: job.engine,
     engineReason: job.engineReason,
     mode: job.mode,
+    complex: job.complex ?? false,
+    place: job.place ?? "worktree",
     repo: job.repoPath,
     branch: job.branch,
     base: job.base,
+    ownerBranch: job.ownerBranch,
     worktree: job.worktree,
     run: job.run,
     startedAt: job.startedAt,
     endedAt: job.endedAt,
     error: job.error,
+    ...watchInfo(job),
   };
 }
 
-type Notifier = {
-  session: { channelId: string; continuationKey?: string | null };
-  send(channelId: string, message: string, options?: { continuationToken?: string }): Promise<unknown>;
-};
+/** Cách owner xem phiên AI repo: theo dõi trực tiếp khi đang chạy, mở lại phiên khi đã dừng. */
+function watchInfo(job: Job) {
+  if (job.sessionId === undefined) return {};
+  const shell = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+  return {
+    sessionId: job.sessionId,
+    watch: `npm run watch-job -- ${job.id}`,
+    resume:
+      job.engine === "claude"
+        ? `cd ${shell(job.worktree)} && claude --resume ${job.sessionId}`
+        : job.engine === "codex"
+          ? `cd ${shell(job.worktree)} && codex resume ${job.sessionId}`
+          : `cd ${shell(job.worktree)} && cursor-agent --resume ${job.sessionId}`,
+    transcript: job.engine === "claude" ? claudeTranscript(job.worktree, job.sessionId) : undefined,
+  };
+}
+
+type Notifier = { send: ChannelSend };
 
 function notify(ctx: Notifier, job: Job): void {
-  const channelId = job.channelId ?? ctx.session.channelId;
-  if (!channelId) return;
-  const token = job.continuationToken ?? ctx.session.continuationKey ?? "";
-  const message = `[repo-agent] Job ${job.id} (${job.engine}) đã ${job.status === "done" ? "xong" : job.status}. Gọi repo-agent với action result và jobId ${job.id}, rồi đi tiếp bước coding của skill intake.`;
-  void ctx.send(channelId, message, token === "" ? undefined : { continuationToken: token }).catch(() => undefined);
+  void deliverJobNotice(job, ctx.send.bind(ctx)).catch(() => undefined);
 }

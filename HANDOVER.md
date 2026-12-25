@@ -85,7 +85,7 @@ Các subagent: `classify`, `find-bug`, `check-bug`, `prd-digest`, `summarize-rep
 | Lark monitored chats | Có polling user token, 30 phút |
 | Lark thread replies | Chưa có; thuộc Phase 2 trong plan |
 | Meegle | Read-only MCP; workspace mặc định `onjs37` |
-| PRD | `prd-table` + `prd-digest` |
+| PRD | Kho PRD rag-be qua MCP `prd` (cần `PRD_TOKEN`, kho chạy ở `127.0.0.1:8790`, đổi bằng `PRD_SERVICE_URL`); nhánh điều tra gọi REST. Kho không dùng được thì quay về `prd-table`. `prd-digest` vẫn lập mục lục cũ |
 | Project registry | `projects` trong `host.kv` |
 | Source evidence | `trace-repo` (theo đường dẫn màn hình) |
 | Coding | Local branch + commit; không push/PR |
@@ -112,7 +112,7 @@ Yêu cầu:
 - Node.js 22.13 trở lên.
 - Cursor login hoặc `CURSOR_API_KEY` cho model turns.
 - `lark-cli` trên `PATH`, đã `config init` và `auth login`.
-- `.env.local` có `MEEGLE_MCP_TOKEN` nếu dùng Meegle.
+- `.env.local` có `MEEGLE_MCP_TOKEN` nếu dùng Meegle, `PRD_TOKEN` nếu dùng kho PRD.
 
 Chạy đầy đủ agent + web:
 

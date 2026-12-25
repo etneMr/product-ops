@@ -152,6 +152,7 @@ test("dispatch with investigate: no session is sent, batch done, incident invest
 
 import { MEEGLE_READ_TOOL, meegleBranch, type McpReader } from "./branches/meegle";
 import { prdBranch } from "./branches/prd";
+import type { PrdAnswer, PrdPassageHit } from "../prd-service";
 
 function fakeMcp(reply: (tool: string, args?: Record<string, unknown>) => { isError?: boolean; text: string }, names = ["meegle"]) {
   const calls: { connection: string; tool: string; args?: Record<string, unknown> }[] = [];
@@ -226,6 +227,76 @@ test("prd branch with a project map keeps only rows naming that project; no proj
   assert.equal(unknown[0].status, "missing");
   const none = await runBranch({ branch, incident, messages: thread, now: NOW });
   assert.equal(none[0].status, "missing");
+});
+
+const passageOf = (over: Partial<PrdPassageHit> = {}): PrdPassageHit => ({
+  section_id: "s1", source_title: "V99.1 Notice", source_type: "prd", release: "99.1.0", url: "https://example.com/wiki/Fake#create", heading_path: ["公告"],
+  original_text: "公告标题：最多37个字符", deployment_status: "on_production", last_synced_at: "2026-12-22T10:00:00", warnings: [], matched_by: ["vector"],
+  relation_note: "", superseded: false, superseded_rules: [], planned_rules: [], ...over,
+});
+/** A project the PRD service covers, with one saved row as fallback. `answer` throws when the service is down. */
+async function askPrd(answer: () => PrdAnswer, text = "tiêu đề thông báo quá dài", project = "wellytalk-monorepo") {
+  const asked: { query: string; project: string }[] = [];
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const incident = await incidentFor(store, msg("om_1", "x"));
+  const items = await runBranch({
+    branch: prdBranch({
+      loadRows: async () => [{ id: "R1", requirement: `${project} notice title`, keywords: "thông báo", source: "doc", status: "saved", link: "https://x/R1", excerpt: "", note: "" }],
+      projectName: async (p) => p,
+      service: { projectKey: (name) => (name === "wellytalk-monorepo" ? "wellytalk" : undefined), search: async (query, key) => { asked.push({ query, project: key }); return answer(); } },
+    }),
+    incident, messages: [msg("om_1", text)], project, now: NOW,
+  });
+  return { items, asked };
+}
+
+test("prd branch asks the PRD service first and quotes its passage with source, production state and replaced rules", async () => {
+  const { items, asked } = await askPrd(() => ({ warnings: [], groups: [
+    { group_status: "changed_not_on_production", items: [
+      passageOf({ section_id: "t1", source_title: "Ticket 1", source_type: "ticket", release: null, deployment_status: "not_on_production", warnings: ["not_on_production", "unconfirmed_items"], matched_by: ["related"], original_text: "改为最多41个字符", relation_note: "Not on production yet: Ticket 1 replaces some rules of V99.1" }),
+      passageOf({ planned_rules: ["最多37个字符"] }),
+    ] },
+  ] }), "tiêu đề thông báo quá dài https://widget.example.com/SECRETPATH");
+  assert.deepEqual(asked, [{ query: "tiêu đề thông báo quá dài", project: "wellytalk" }]);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].status, "success");
+  assert.equal(items[0].reference, "https://example.com/wiki/Fake#create");
+  assert.match(items[0].excerpt, /on production: yes[\s\S]*will be replaced, the change is not on production yet: 最多37个字符[\s\S]*公告标题：最多37个字符/);
+  assert.match(items[0].excerpt, /on production: NOT YET; warnings: not_on_production, unconfirmed_items[\s\S]*改为最多41个字符/);
+  assert.match(items[0].provenance, /PRD service search in project wellytalk/);
+});
+
+test("prd branch keeps the doubts of the service: unresolved is a conflict, a weak match is one marked passage", async () => {
+  const unresolved = await askPrd(() => ({ warnings: [], groups: [{ group_status: "conflict_unresolved", items: [passageOf(), passageOf({ section_id: "s2", original_text: "最多50个字符" })] }] }));
+  assert.equal(unresolved.items[0].status, "conflict");
+  assert.match(unresolved.items[0].excerpt, /^UNRESOLVED[\s\S]*最多37个字符[\s\S]*最多50个字符/);
+  const weak = await askPrd(() => ({ warnings: ["low_confidence"], groups: [1, 2, 3].map((n) => ({ group_status: "single", items: [passageOf({ section_id: `s${n}` })] })) }));
+  assert.equal(weak.items.length, 1);
+  assert.match(weak.items[0].excerpt, /^low_confidence/);
+});
+
+test("prd branch: no result is missing evidence, not a reason to read the older copy", async () => {
+  const { items } = await askPrd(() => ({ warnings: ["not_found"], groups: [] }));
+  assert.deepEqual(items.map((i) => i.status), ["missing"]);
+  assert.match(items[0].excerpt, /^no findings/);
+});
+
+test("prd branch falls back to the saved rows when the PRD service is down, and says so", async () => {
+  const down = () => { throw new Error("not reachable"); };
+  const saved = await askPrd(down);
+  assert.deepEqual(saved.items.map((i) => [i.status, i.reference]), [["success", "https://x/R1"]]);
+  assert.match(saved.items[0].provenance, /^PRD service: not reachable, so this is the older copy: saved PRD digest row R1/);
+  const nothing = await askPrd(down, "không khớp gì");
+  assert.equal(nothing.items[0].status, "missing");
+  assert.match(nothing.items[0].excerpt, /^unavailable: PRD service: not reachable/);
+  assert.equal(nothing.asked.length, 1);
+});
+
+test("prd branch does not ask the PRD service about a project it holds no PRDs for", async () => {
+  const { items, asked } = await askPrd(() => { throw new Error("must not be called"); }, "thông báo lỗi", "billing-legacy-app");
+  assert.equal(asked.length, 0);
+  assert.equal(items[0].reference, "https://x/R1");
+  assert.match(items[0].provenance, /^saved PRD digest row/);
 });
 
 test("meegle branch: a work item that does not exist is missing evidence and is not retried", async () => {

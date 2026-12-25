@@ -607,6 +607,9 @@ npm run dev:quiet
 npm run claude-room -- "Tóm tắt report này: Họp chốt phát hành thứ sáu."
 npm run claude-eval -- --attempts 3
 npm run claude-eval -- --only intake/,classify/coding-fix
+node scripts/prd-eval.mjs --claude
 ```
 
 Mặc định server ở `http://127.0.0.1:3000/product-ops`; đổi bằng `--url` hoặc `PRODUCT_OPS_URL`. Model từng vai nằm ở `scripts/claude-runtime.json`. Trace: `.agent-serve/claude/<run>.ndjson`; artifact eval: `.agent-serve/claude-evals/<thời điểm>/`. Đường này không gửi Lark.
+
+Case tra PRD (`prd-lookup/…`) dùng kho PRD giả, không gọi rag-be: `node scripts/prd-eval.mjs` cho `agent-sdk eval`, thêm `--claude` cho đường này. Lệnh chạy một lượt kho đang mở và một lượt kho không mở. Chạy eval thường thì các case này bị bỏ qua.

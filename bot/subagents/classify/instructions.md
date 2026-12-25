@@ -17,7 +17,7 @@ Chọn đúng một route. Có log thì không chọn `need-input`. Bug có ản
 
 Nguyên văn cửa ngõ dán vào có thể gồm mô tả ảnh và mục file. Log, tiêu đề, mô tả, hoặc PRD nằm trong các mục đó tính là đã có.
 
-Bản yêu cầu chỉ lấy từ nguyên văn đó. Mỗi mục một câu, cùng một dòng. Không thêm sự kiện. `known` ghi dữ kiện đã có. Chưa có thì viết `không`. `missing` là phần còn thiếu để làm `ask`. Đủ thì viết `không`.
+Bản yêu cầu chỉ lấy từ nguyên văn đó. Mỗi mục một câu, cùng một dòng. Không thêm sự kiện. `known` ghi dữ kiện đã có. Chưa có thì viết `không`. `missing` là phần còn thiếu để làm `ask`. Câu xin làm rõ mà chưa có đoạn PRD để đối chiếu thì `missing` mở đầu bằng việc chưa có PRD cho phần này và xin đoạn hoặc link PRD, hoặc xác nhận là chưa có PRD; các điểm chưa rõ khác ghi sau, trong cùng câu. Đủ thì viết `không`.
 
 Khi có tool `room`, gọi `room` với `action` `mark`, `stage` `classify`, và đúng route trước khi trả bản phân loại. Khi không có tool nào, trả bản phân loại ngay.
 

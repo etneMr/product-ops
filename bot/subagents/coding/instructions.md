@@ -16,15 +16,22 @@ Không đoán repo. Không khớp keyword trong câu.
 
 ## Đọc
 
-Có dòng `đọc tại` thì chỉ đọc trong thư mục đó: đó là worktree sạch mà AI repo sẽ làm. Không đọc checkout ở `repo`, vì nó có thể đang ở nhánh khác hoặc còn thay đổi chưa commit. Dòng `file` ghi đường dẫn tương đối với gốc repo.
+Có dòng `đọc tại` thì chỉ đọc trong thư mục đó: đó là thư mục AI repo sẽ làm, đã ở nhánh mới tách từ nhánh gốc. Nó có thể trùng `repo`. Dòng `file` ghi đường dẫn tương đối với gốc repo.
 
-Đọc đủ để AI repo bắt đầu đúng chỗ, không đọc hết repo.
+Việc của bạn là chỉ đúng chỗ bắt đầu, không phải điều tra hết. AI repo sẽ đọc sâu và sửa. Tối đa mười lần gọi tool.
 
-1. Đọc `CLAUDE.md`, `AGENTS.md` ở gốc nếu có, chỉ để biết lệnh kiểm tra.
-2. Grep chữ, tên hàm, hoặc file mà ticket nêu. Đọc đoạn quanh chỗ khớp.
-3. Dừng khi chỉ ra được file và dòng nghi ngờ, hoặc sau năm lần grep mà chưa thấy. Chưa thấy thì ghi `file: chưa rõ`, AI repo sẽ tự tìm.
+1. Đọc `CLAUDE.md`, `AGENTS.md` ở gốc và của app liên quan nếu có, để biết lệnh kiểm tra, cách chạy local, và tài liệu theo tính năng (ví dụ `docs/agents/*.md`).
+2. Tìm đường chạy thật: màn hình hoặc API mà người dùng thấy được render từ đâu. Grep chỗ gọi tới file ticket nêu, và đọc tài liệu tính năng nếu có. File ticket nêu có thể là code cũ không còn chạy: không mặc định tin.
+3. Có hai đường cùng làm việc đó (ví dụ form kiểu cũ và form mới), hoặc không chắc đường nào đang chạy, thì ghi cả hai ở `đường chạy` và nói rõ ở `ghi chú`. AI repo sẽ kiểm khi chạy.
+4. Dừng khi chỉ ra được file và dòng nghi ngờ. Chưa thấy thì ghi `file: chưa rõ`.
 
 Không kết luận chắc chắn. Nguyên nhân là giả thuyết để AI repo kiểm.
+
+## Tiêu chí nghiệm thu
+
+Ticket có tiêu chí nghiệm thu (验收标准, Acceptance criteria, Tiêu chí nghiệm thu) thì chép nguyên văn từng mục vào khối `tiêu chí`, giữ ngôn ngữ gốc và số thứ tự. Không tóm tắt, không dịch, không bỏ mục. Ticket không có thì ghi `tiêu chí: không có`.
+
+Chỗ tiêu chí có thể hiểu hai cách thì ghi cả hai cách hiểu ở `ghi chú`. Không tự chọn thay người dùng.
 
 ## Chế độ
 
@@ -32,6 +39,8 @@ Không kết luận chắc chắn. Nguyên nhân là giả thuyết để AI rep
 - `assess` khi người dùng chỉ bảo xem hoặc đánh giá, hoặc ticket ghi phải đánh giá hay báo người khác trước khi làm, và người dùng chưa nói rõ là sửa luôn. Ghi lý do ở `ghi chú`.
 
 ## Engine
+
+`độ khó` là `phức tạp` khi việc đụng nhiều file hoặc module, có hai đường chạy, đổi logic trạng thái hay luồng dữ liệu, hoặc có từ ba tiêu chí nghiệm thu trở lên. Sửa chữ, style, hay một chỗ rõ ràng là `thường`.
 
 Chỉ ghi `engine` khi người dùng nêu tên: `claude`, `codex`, hoặc `cursor`. Không nêu thì ghi `mặc định`. Host chọn theo cấu hình.
 
@@ -53,13 +62,18 @@ việc: <một câu, dùng làm tên nhánh>
 repo: <path>
 chế độ: <fix | assess>
 engine: <claude | codex | cursor | mặc định>
+độ khó: <thường | phức tạp>
 nhánh gốc: <main, hoặc nhánh người dùng nêu>
 nguồn: <link ticket hoặc không>
 triệu chứng: <nguyên văn rút gọn từ ticket hoặc tin người dùng>
 tái hiện: <các bước, hoặc không rõ>
 nguyên nhân sơ bộ: <giả thuyết, kèm file:dòng>
+đường chạy: <chỗ người dùng thấy được render từ đâu, kèm file:dòng nơi gọi; hai đường thì ghi cả hai; hoặc chưa rõ>
 file: <path:dòng cách nhau bởi dấu phẩy, hoặc chưa rõ>
 xong khi: <điều kiện kiểm được, ví dụ test nào phải qua>
+tiêu chí:
+<nguyên văn từng mục, mỗi mục một dòng, giữ số thứ tự; hoặc thay cả khối bằng dòng `tiêu chí: không có`>
+chạy local: <lệnh chạy app hoặc kịch bản e2e theo tài liệu repo, hoặc không rõ>
 kiểm tra: <một lệnh shell chạy được ở gốc repo, hoặc không>
-ghi chú: <ràng buộc từ ticket hoặc người dùng, hoặc không>
+ghi chú: <ràng buộc từ ticket hoặc người dùng, cách hiểu mơ hồ, hoặc không>
 ```

@@ -2,7 +2,9 @@
 // Hai chế độ:
 //   read  - truy vết: grep/log/blame/show/... trên ref. Không đổi gì trong repo.
 //   work  - luồng sửa code: thêm worktree + checkout commit/nhánh + add/commit. Chỉ trong worktree của bot.
-// Cả hai: không bao giờ có push (và không có remote/config/fetch/pull). Allowlist theo subcommand, cờ nguy hiểm bị cấm.
+//           Riêng checkout của owner (ownerCheckout): chỉ `switch -c product-ops/* <commit>`, và chỉ khi cây sạch.
+// Cả hai: không bao giờ có push (và không có remote/config/pull). work có `fetch <remote> <nhánh>` để lấy
+// code mới nhất trước khi tạo nhánh: chỉ cập nhật nhánh remote-tracking, không ghi ref nào khác. Allowlist theo subcommand, cờ nguy hiểm bị cấm.
 import { execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
@@ -18,7 +20,7 @@ const READ_COMMANDS = new Set([
 ]);
 // Đổi cây làm việc / index / lịch sử của worktree. Chỉ chạy trong worktree tách riêng của bot.
 const TREE_COMMANDS = new Set(["checkout", "switch", "add", "commit", "restore", "reset"]);
-const WORK_COMMANDS = new Set([...READ_COMMANDS, ...TREE_COMMANDS]);
+const WORK_COMMANDS = new Set([...READ_COMMANDS, ...TREE_COMMANDS, "fetch"]);
 
 // Cờ bị cấm ở mọi lệnh: chạy chương trình ngoài, ghi file ngoài repo, đọc ngoài repo, đổi cấu hình.
 const FORBIDDEN_FLAGS = [
@@ -41,7 +43,15 @@ const DEFAULT_MAX_BUFFER = 4 << 20;
 export type GitCheckOptions = {
   /** Thư mục gốc cho worktree của bot (vd ~/.product-ops/repo-agent). Bắt buộc ở chế độ work. */
   workRoot?: string;
+  /** Tiền tố nhánh bot được tạo và commit thêm, ngoài `product-ops/` (vd `hango/` theo repo-agents.json). */
+  branchPrefix?: string;
 };
+
+/** Các tiền tố nhánh bot được tạo và commit. Tiền tố phải kết thúc bằng '/', không trùng nhánh gốc. */
+export function workPrefixes(opts: GitCheckOptions = {}): string[] {
+  const extra = opts.branchPrefix?.trim();
+  return extra && /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*\/$/.test(extra) ? [WORK_BRANCH_PREFIX, extra] : [WORK_BRANCH_PREFIX];
+}
 
 /** Lý do bị chặn, hoặc undefined nếu hợp lệ. Thuần, không chạm hệ thống file (trừ path.resolve). */
 export function gitBlock(mode: GitMode, args: readonly string[], opts: GitCheckOptions = {}): string | undefined {
@@ -66,6 +76,15 @@ export function gitBlock(mode: GitMode, args: readonly string[], opts: GitCheckO
     if (sub !== "worktree" && escapesRepo(a)) return `đường dẫn ra ngoài repo: '${a}'`;
   }
 
+  if (sub === "fetch") {
+    // Chỉ `fetch [--no-tags] [--quiet] <remote> <nhánh>`: không refspec ghi ref (':'), không --all/--prune.
+    const flags = rest.filter((a) => a.startsWith("-"));
+    if (flags.some((a) => a !== "--no-tags" && a !== "--quiet" && a !== "-q")) return "fetch: chỉ cho --no-tags, --quiet";
+    const names = rest.filter((a) => !a.startsWith("-"));
+    if (names.length !== 2) return "fetch: cần đúng <remote> <nhánh>";
+    if (names.some((a) => a.includes(":") || a.startsWith("+") || !/^[A-Za-z0-9._\/-]+$/.test(a))) return "fetch: tên remote hoặc nhánh không hợp lệ";
+  }
+
   if (sub === "tag" || sub === "branch") {
     const listing = rest.some((a) => LIST_FLAGS.includes(a.split("=")[0]!));
     const mutating = rest.some((a) => MUTATING_REF_FLAGS.includes(a));
@@ -88,8 +107,9 @@ export function gitBlock(mode: GitMode, args: readonly string[], opts: GitCheckO
   if (sub === "reset" && rest.some((a) => a === "--merge" || a === "--keep")) return "reset: dùng --soft/--mixed/--hard trong worktree của bot";
   if (sub === "commit" && rest.some((a) => a === "-F" || a === "--file" || a === "--template" || a === "-t")) return "commit: dùng -m, không đọc file";
   if (mode === "work") {
+    const prefixes = workPrefixes(opts);
     for (const name of newBranchNames(sub, rest)) {
-      if (!name.startsWith(WORK_BRANCH_PREFIX)) return `nhánh mới phải bắt đầu bằng '${WORK_BRANCH_PREFIX}': '${name}'`;
+      if (!prefixes.some((prefix) => name.startsWith(prefix))) return `nhánh mới phải bắt đầu bằng ${prefixes.map((p) => `'${p}'`).join(" hoặc ")}: '${name}'`;
     }
     if (sub === "branch" && rest.some((a) => ["-f", "--force", "-m", "-M", "--move", "-c", "-C", "--copy"].includes(a))) return "branch: không ép, đổi tên hay sao chép nhánh";
   }
@@ -143,6 +163,8 @@ function isUnder(root: string, target: string): boolean {
 export type GitResult = { stdout: string; truncated: boolean };
 export type GitRunOptions = GitCheckOptions & {
   mode?: GitMode;
+  /** Cho phép đúng một lệnh trên checkout chính của owner: `switch -c product-ops/* <commit>` khi cây sạch. */
+  ownerCheckout?: boolean;
   timeoutMs?: number;
   maxBuffer?: number;
 };
@@ -161,6 +183,10 @@ export async function runGit(repo: string, args: readonly string[], opts: GitRun
   const blocked = gitBlock(mode, args, opts);
   if (blocked) throw new Error(`git bị chặn: ${blocked}`);
   const root = await realpath(repo);
+  if (mode === "work" && opts.ownerCheckout) {
+    await guardOwnerSwitch(root, args);
+    return exec(root, args, mode, opts);
+  }
   if (mode === "work" && isTreeCommand(args)) {
     if (!opts.workRoot) throw new Error("git bị chặn: thiếu workRoot");
     const workRoot = await realpath(opts.workRoot).catch(() => path.resolve(opts.workRoot!));
@@ -172,10 +198,21 @@ export async function runGit(repo: string, args: readonly string[], opts: GitRun
     if (gitDir === common) throw new Error("git bị chặn: không đổi cây làm việc của checkout chính");
     if (args[0] === "commit" || args[0] === "reset") {
       const head = await plain(root, ["symbolic-ref", "-q", "--short", "HEAD"]).catch(() => "");
-      if (head && !head.startsWith(WORK_BRANCH_PREFIX)) throw new Error(`git bị chặn: ${args[0]} trên nhánh '${head}', chỉ được trên '${WORK_BRANCH_PREFIX}*' hoặc detached HEAD`);
+      const prefixes = workPrefixes(opts);
+      if (head && !prefixes.some((prefix) => head.startsWith(prefix))) throw new Error(`git bị chặn: ${args[0]} trên nhánh '${head}', chỉ được trên ${prefixes.map((p) => `'${p}*'`).join(", ")} hoặc detached HEAD`);
     }
   }
   return exec(root, args, mode, opts);
+}
+
+/** Checkout của owner: chỉ tạo nhánh product-ops/* mới rồi chuyển sang, không mất thay đổi nào của owner. */
+async function guardOwnerSwitch(root: string, args: readonly string[]): Promise<void> {
+  const [sub, flag, name, start, ...extra] = args;
+  if (sub !== "switch" || (flag !== "-c" && flag !== "--create") || !name || !start || extra.length > 0) {
+    throw new Error("git bị chặn: trên checkout của owner chỉ được 'switch -c product-ops/<tên> <commit>'");
+  }
+  const dirty = await plain(root, ["status", "--porcelain", "--untracked-files=no"]);
+  if (dirty !== "") throw new Error(`git bị chặn: checkout của owner còn thay đổi chưa commit: ${dirty.split("\n").slice(0, 5).join(", ")}`);
 }
 
 async function plain(root: string, args: string[]): Promise<string> {
@@ -188,6 +225,8 @@ async function exec(root: string, args: readonly string[], mode: GitMode, opts: 
     ...process.env,
     GIT_PAGER: "cat",
     GIT_TERMINAL_PROMPT: "0",
+    // fetch không được treo chờ nhập mật khẩu ssh.
+    GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes",
     GIT_CONFIG_NOSYSTEM: "1",
     ...(mode === "read" ? { GIT_OPTIONAL_LOCKS: "0" } : {}),
     ...(mode === "work" ? { GIT_AUTHOR_NAME: "product-ops", GIT_AUTHOR_EMAIL: "product-ops@localhost", GIT_COMMITTER_NAME: "product-ops", GIT_COMMITTER_EMAIL: "product-ops@localhost" } : {}),

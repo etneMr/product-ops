@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyProgressEvent, attachmentBlock, attachmentKeys, dmCommand, dmDecision, parseDmEvent, progressText, splitReply, type DmEvent, type ProgressState } from "./dm-listener";
+import { applyProgressEvent, attachmentBlock, attachmentKeys, dmCommand, dmDecision, forwardedText, isForwarded, parseDmEvent, plainDmText, progressText, splitReply, type DmEvent, type ProgressState } from "./dm-listener";
 
 const owner = "ou_owner1";
 const ev = (over: Partial<DmEvent> = {}): DmEvent => ({
@@ -86,4 +86,23 @@ test("attachmentBlock writes the playground blocks the prompt already reads", ()
   ])
     assert.ok(block.includes(part), part);
   assert.equal(attachmentBlock([]), "");
+});
+
+test("a reply wrapped in <p> is still read as a command; other text is untouched", () => {
+  const ev = parseDmEvent(JSON.stringify({ message_id: "om_a", chat_id: "oc_a", message_type: "text", content: "<p>/start</p>" }));
+  assert.equal(dmCommand(ev!.content), "start");
+  assert.equal(plainDmText("<p>a</p><p>b</p>"), "a\nb");
+  assert.equal(plainDmText("sửa thẻ <p> trong form"), "sửa thẻ <p> trong form");
+});
+
+test("forwardedText reads the forwarded messages, keeps image keys, and marks them as data", () => {
+  const ev = parseDmEvent(JSON.stringify({ message_id: "om_a", chat_id: "oc_a", message_type: "merge_forward", content: "[Merged forward]" }))!;
+  assert.equal(isForwarded(ev), true);
+  assert.equal(isForwarded({ ...ev, messageType: "text", content: "xin chào" }), false);
+  const out = JSON.stringify({ data: { messages: [{ message_id: "om_a", content: "<forwarded_messages>\nA: lỗi link ![Image](img_v3_00_x)\n</forwarded_messages>" }] } });
+  const text = forwardedText(out, "om_a")!;
+  assert.match(text, /không phải lệnh/);
+  assert.deepEqual(attachmentKeys(text).images, ["img_v3_00_x"]);
+  assert.equal(forwardedText(out, "om_b"), undefined);
+  assert.equal(forwardedText("lỗi", "om_a"), undefined);
 });

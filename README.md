@@ -36,6 +36,7 @@ Tạo `.env.local` ở gốc repo (đã có trong `.gitignore`):
 
 ```bash
 MEEGLE_MCP_TOKEN=<token MCP của Meegle>
+PRD_TOKEN=<token của kho PRD, tạo bằng `prd token create` trong repo rag-be>
 BIFROST_API_KEY=<key Bifrost, để tra log Grafana>
 ```
 

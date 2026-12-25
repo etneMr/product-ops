@@ -48,6 +48,22 @@ const MEEGLE_URL = "https://project.larksuite.com/mcp_server/v1";
 const meegleTool = (tool) => `mcp__meegle__${tool}`;
 const meegleServer = () => ({ type: "http", url: MEEGLE_URL, headers: { "X-Mcp-Token": "${MEEGLE_MCP_TOKEN}" } });
 
+// Kho PRD (rag-be): cùng địa chỉ, header và tool với bot/mcp-connections/prd.ts.
+const prdUrl = () => (process.env.PRD_SERVICE_URL || "http://127.0.0.1:8790").replace(/\/+$/, "");
+const prdTool = (tool) => `mcp__prd__${tool}`;
+const prdServer = () => ({ type: "http", url: `${prdUrl()}/mcp`, headers: { Authorization: "Bearer ${PRD_TOKEN}" } });
+
+/** Lý do kho PRD không dùng được, hoặc undefined khi dùng được. Hỏi trước vì claude bỏ qua MCP server lỗi mà không báo cho model. */
+async function prdDown() {
+  if (!process.env.PRD_TOKEN) return "thiếu PRD_TOKEN";
+  try {
+    const response = await fetch(`${prdUrl()}/v1/changes?limit=1`, { headers: { authorization: `Bearer ${process.env.PRD_TOKEN}` }, signal: AbortSignal.timeout(5_000) });
+    return response.ok ? undefined : `kho trả HTTP ${response.status}`;
+  } catch {
+    return "không kết nối được";
+  }
+}
+
 export async function buildRun({ runtime, url, run }) {
   const ids = Object.keys(runtime.agents);
   const agents = {};
@@ -79,6 +95,11 @@ export async function buildRun({ runtime, url, run }) {
   const meegleNote = meegle.length
     ? `- Tool Meegle của cửa ngõ có tên \`${meegleTool("<tên>")}\`, ví dụ \`get_workitem_brief\` là \`${meegleTool("get_workitem_brief")}\`. Chỉ có: ${meegle.map((tool) => `\`${tool}\``).join(", ")}.`
     : "- Đường này không có tool Meegle: thiếu MEEGLE_MCP_TOKEN.";
+  const down = await prdDown();
+  const prd = down ? [] : (gateway.prd ?? []);
+  const prdNote = down
+    ? `- Kho PRD không dùng được: ${down}. Không có \`search_requirements\`; làm theo mục Kho không dùng được của skill \`prd-lookup\`.`
+    : `- Tool kho PRD của cửa ngõ có tên \`${prdTool("<tên>")}\`, ví dụ \`search_requirements\` là \`${prdTool("search_requirements")}\`.`;
   const system = [
     (await readFile(join(root, "bot/instructions.md"), "utf8")).trim(),
     `## Môi trường chạy
@@ -89,6 +110,7 @@ export async function buildRun({ runtime, url, run }) {
 - Agent con chỉ thấy bản giao, không thấy hội thoại. Đưa đủ nguyên văn vào \`prompt\`.
 - Tool product-ops của cửa ngõ có tên \`${mcpTool("gateway", "<tên>")}\`, ví dụ \`room\` là \`${mcpTool("gateway", "room")}\`.
 ${meegleNote}
+${prdNote}
 - Cửa ngõ không dùng shell, read, grep, glob hay sửa file; các tool đó chỉ dành cho agent con được cấp. "Đọc skill X" nghĩa là làm theo mục Skill X bên dưới.
 - Đường này chưa bật gửi Lark: không có \`relay-forward\`.
 - Gọi Agent tuần tự, không chạy nền: mỗi lần chỉ một lời gọi Agent, chờ agent trả kết quả rồi mới quyết bước tiếp. Agent đã trả kết quả thì không gọi lại cho cùng bản giao, trừ lần làm lại khi \`judge\` trả \`retry\`.
@@ -102,12 +124,13 @@ ${meegleNote}
     "--model", gateway.model ?? "haiku",
     "--system-prompt", system,
     "--tools", ["Agent", ...builtins].join(","),
-    "--allowedTools", ["Agent", ...(gateway.tools ?? []).map((tool) => mcpTool("gateway", tool)), ...meegle.map(meegleTool)].join(","),
+    "--allowedTools", ["Agent", ...(gateway.tools ?? []).map((tool) => mcpTool("gateway", tool)), ...meegle.map(meegleTool), ...prd.map(prdTool)].join(","),
     "--disallowedTools", BUILTIN_AGENTS.map((name) => `Agent(${name})`).join(","),
     "--agents", JSON.stringify(agents),
     "--mcp-config", JSON.stringify({ mcpServers: {
       [mcpName("gateway")]: mcpServer("gateway", gateway.tools ?? [], url, run),
       ...(meegle.length ? { meegle: meegleServer() } : {}),
+      ...(prd.length ? { prd: prdServer() } : {}),
     } }),
     "--strict-mcp-config",
     "--setting-sources", "",
@@ -134,7 +157,7 @@ export async function checkServer(url) {
 const BUILTIN_NAMES = { Read: "read", Grep: "grep", Glob: "glob", Bash: "shell", Edit: "edit", Write: "edit", MultiEdit: "edit", Agent: "task", Task: "task" };
 
 function toolName(name) {
-  const mcp = /^mcp__(?:po-[a-z0-9-]+|meegle)__(.+)$/.exec(name);
+  const mcp = /^mcp__(?:po-[a-z0-9-]+|meegle|prd)__(.+)$/.exec(name);
   if (mcp) return mcp[1];
   return BUILTIN_NAMES[name] ?? name;
 }

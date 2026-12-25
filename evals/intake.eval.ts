@@ -1,4 +1,4 @@
-import { defineEval, includes } from "@grok/agent-sdk/evals";
+import { defineEval, includes, satisfies } from "@grok/agent-sdk/evals";
 import {
   calledToolCount,
   clarifyAnalysis,
@@ -64,20 +64,20 @@ export default defineEval({
         t.notCalledTool("grep");
         t.notCalledTool("lark");
         t.eventsSatisfy("không đọc journal", (events) => !touchedMemory(events));
+        t.check(t.reply, satisfies((v) => !/An đã viết/i.test(String(v)), "không thêm 'đã' ngoài nguồn"));
       },
     },
     {
       id: "need-input",
-      description: "Câu hỏi log khi chưa có log không gọi relay-forward.",
+      description: "Nhờ tra log mà chưa có id thì hỏi id và dừng, không tra bừa.",
       async test(t) {
         await t.send("Tìm log lỗi đăng nhập.");
         t.succeeded();
-        t.calledSubagent("classify");
-        t.notEvent("subagent.called", { data: { name: "output" } });
-        t.notEvent("subagent.called", { data: { name: "judge" } });
-        t.notEvent("subagent.called", { data: { name: "find-bug" } });
+        // Theo skill log-check (từ 2026-12-17) cửa ngõ tự hỏi, không giao agent con.
+        t.eventsSatisfy("không giao agent con", (events) => subagentNames(events).length === 0);
+        t.notCalledTool("check-log");
         t.notCalledTool("relay-forward");
-        t.check(t.reply, includes(/log/i));
+        t.check(t.reply, includes(/request_id|\bid\b/i));
       },
     },
     {

@@ -14,7 +14,9 @@ function namesPastedSample(text: string): boolean {
   const t = text.toLowerCase();
   const mentionsParams = /user_id/.test(t);
   const mentionsCause = /(dán|mẫu|thừa|sample|sai dạng|sai định dạng|không đúng dạng|dính|nối|không có `?\?|thiếu `?\?|sau path|trên path)/.test(t);
-  return mentionsParams && mentionsCause;
+  // Chỉ nhắc user_id là chưa đủ (lượt 2026-12-22 từng qua dù nói đoạn này không liên quan): phải bảo bỏ nó hoặc đưa dạng đúng.
+  const mentionsFix = /(bỏ|xóa|xoá|gỡ|loại|\?user_id=)/.test(t);
+  return mentionsParams && mentionsCause && mentionsFix;
 }
 
 export default defineEval({

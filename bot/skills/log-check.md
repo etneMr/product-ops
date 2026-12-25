@@ -16,7 +16,7 @@ Chỉ tra log bản refactor, cluster prod. Việc thuộc bản cũ (Flutter, `
    - Vòng đời conversation theo id (tạo, gán, đóng), routing, hàng đợi, automation: `cs-chat-rpc`. Đăng nhập, quyền: `passport`.
    - Tin nhắn mất hoặc sai trong DB, đăng ký visitor: `cs-storage-rpc`. Cron, visitor offline: `cs-job-rpc`. Nạp tiền: `billing-rpc`.
    - Không rõ service nào thì hỏi lại, không đoán đại.
-2. `find`: đúng các id người dùng đưa. Id dạng snowflake (18–19 số) tự cho biết lúc tạo.
+2. `find`: đúng các id người dùng đưa. Chưa có id nào thì không gọi: hỏi một trong các id (conversation, visitor, `request_id`, `trace`, tài khoản) kèm giờ xảy ra, rồi dừng. Id dạng snowflake (18–19 số) tự cho biết lúc tạo.
 3. Người dùng nói giờ thì truyền `at` có múi giờ. Không nói múi giờ thì coi là `+07:00` và ghi rõ trong câu trả lời.
 4. Không truyền `minutes` ở lần đầu. Việc cần tìm xảy ra muộn hơn (đóng, gán lại) mà chưa thấy thì gọi lại với `minutes` 30, hoặc truyền `at` quanh lúc đó.
 5. Gọi tối đa 3 lần mỗi câu hỏi. Lỗi hết ngân sách, vượt giới hạn hay timeout thì không gọi lại, trả lời bằng những gì đã có.

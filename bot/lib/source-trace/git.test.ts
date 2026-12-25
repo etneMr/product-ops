@@ -121,3 +121,40 @@ test("runGit: đọc trên ref; work chỉ đổi cây trong worktree dưới wo
   await runGit(wt2, ["add", "b.txt"], { mode: "work", workRoot });
   await assert.rejects(runGit(wt2, ["commit", "-m", "x"], { mode: "work", workRoot }), /chỉ được trên 'product-ops/);
 });
+
+test("runGit ownerCheckout: chỉ tạo nhánh product-ops/* mới, và chỉ khi cây sạch", async () => {
+  const base = realpathSync(mkdtempSync(path.join(tmpdir(), "git-owner-")));
+  const repo = path.join(base, "owner");
+  mkdirSync(repo);
+  sh(repo, ["init", "-q", "-b", "main"]);
+  writeFileSync(path.join(repo, "a.txt"), "one\n");
+  sh(repo, ["add", "."]);
+  sh(repo, ["commit", "-q", "-m", "first"]);
+  const head = sh(repo, ["rev-parse", "HEAD"]);
+  const opts = { mode: "work" as const, ownerCheckout: true };
+
+  await assert.rejects(runGit(repo, ["switch", "-c", "feature/x", head], opts), /product-ops/);
+  await assert.rejects(runGit(repo, ["checkout", head], opts), /chỉ được 'switch -c/);
+  await assert.rejects(runGit(repo, ["commit", "-m", "x"], opts), /chỉ được 'switch -c/);
+
+  writeFileSync(path.join(repo, "a.txt"), "owner edit\n");
+  await assert.rejects(runGit(repo, ["switch", "-c", "product-ops/x-1", head], opts), /chưa commit/);
+  sh(repo, ["checkout", "--", "a.txt"]);
+
+  writeFileSync(path.join(repo, "new.txt"), "untracked ok\n");
+  await runGit(repo, ["switch", "-c", "product-ops/x-1", head], opts);
+  assert.equal(sh(repo, ["branch", "--show-current"]), "product-ops/x-1");
+});
+
+test("gitBlock: fetch chỉ <remote> <nhánh>; tiền tố nhánh thêm theo cấu hình", () => {
+  assert.equal(gitBlock("work", ["fetch", "--no-tags", "origin", "main"]), undefined);
+  assert.match(gitBlock("read", ["fetch", "origin", "main"]) ?? "", /allowlist/);
+  assert.match(gitBlock("work", ["fetch", "origin", "main:main"]) ?? "", /không hợp lệ/);
+  assert.match(gitBlock("work", ["fetch", "origin", "+main"]) ?? "", /không hợp lệ/);
+  assert.match(gitBlock("work", ["fetch", "--all"]) ?? "", /chỉ cho/);
+  assert.match(gitBlock("work", ["fetch", "--upload-pack=x", "origin", "main"]) ?? "", /bị cấm/);
+  assert.match(gitBlock("work", ["switch", "-c", "hango/feat/1-x", "abc"]) ?? "", /product-ops/);
+  assert.equal(gitBlock("work", ["switch", "-c", "hango/feat/1-x", "abc"], { branchPrefix: "hango/" }), undefined);
+  assert.match(gitBlock("work", ["switch", "-c", "main", "abc"], { branchPrefix: "hango/" }) ?? "", /phải bắt đầu/);
+  assert.match(gitBlock("work", ["switch", "-c", "x", "abc"], { branchPrefix: "../" }) ?? "", /product-ops/);
+});

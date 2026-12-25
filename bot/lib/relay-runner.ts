@@ -11,6 +11,7 @@ import { loadRepoMap, repoPicker } from "./investigate/pick-repos";
 import { claudeSourceSearcher, claudeImageDescriber, claudeVideoDescriber, larkImageDownloader, larkVideoDownloader, swiftFrameExtractor } from "./investigate/image-reader";
 import { investigate } from "./investigate/coordinator";
 import type { McpReader } from "./investigate/branches/meegle";
+import { prdProjectKey, prdServiceFromEnv } from "./prd-service";
 import { loadPrdDigest, type PrdFiles } from "./prd-store";
 import { processChatPoll } from "./ingest-pipeline";
 import { createIncidentStore, type IncidentStore } from "./incident-store";
@@ -473,19 +474,21 @@ function investigator(s: State): ((incidentId: string) => Promise<{ state: strin
   const store = s.store;
   if (!investigationEnabled() || !store) return undefined;
   const files = s.files;
+  const prdRows = async () => (files ? (await loadPrdDigest(files)).rows : []);
+  const prdService = prdServiceFromEnv();
   const adapters = createAdapters({
     source: { repoPath: (p) => catalogRepo(s, p), locate: gitLocator, pin: (r) => pinRepo(r), repoByName: async (id) => loadRepoMap()?.repos.find((r) => r.id === id), search: claudeSourceSearcher(), extraRepos: async () => loadSourceRepos(), pickRepos: repoPicker(planTriageModel(60_000), loadRepoMap(), async (id) => (await loadDirectory(s))?.chats.find((c) => c.chatId === id)?.name), projectName: (p) => catalogName(s, p) },
     mcp: s.mcp,
     pickLogQuery: logQueryPicker(planTriageModel(60_000), loadRpcMethods()),
     image: { download: larkImageDownloader(), describe: claudeImageDescriber(), video: { download: larkVideoDownloader(), frames: swiftFrameExtractor(), describe: claudeVideoDescriber() } },
-    prd: files ? { loadRows: async () => (await loadPrdDigest(files)).rows, projectName: (p) => catalogName(s, p) } : undefined,
+    prd: files || prdService ? { loadRows: prdRows, projectName: (p) => catalogName(s, p), service: prdService } : undefined,
   });
   return (incidentId) =>
     investigate(incidentId, {
       store,
       branches: adapters,
       loadMessages: (id) => store.incidentMessages(id),
-      prdMapped: async () => (files ? (await loadPrdDigest(files)).rows.length > 0 : false),
+      prdMapped: async (p) => (prdService !== undefined && prdProjectKey((await catalogName(s, p)) ?? "") !== undefined) || (await prdRows()).length > 0,
       sourceReady: async (p) => isGitRepo(await catalogRepo(s, p)),
       sourceWithoutProject: !!loadRepoMap(),
       log: relayLog,
