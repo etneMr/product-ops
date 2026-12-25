@@ -120,6 +120,14 @@ Số liệu dao động giữa các lần chạy (3 case, 1 lần mỗi case), c
 
 Chưa đạt: case 1 chưa kết luận "đúng thiết kế" ổn định; case 3 chưa ra đúng nguyên nhân bàn phím/`isAtBottom`.
 
+### 10.1. Chạy lại một case (2026-12-25)
+
+`om_local_widget_access_denied`, máy không tới được Grafana. Chỉ là một case, chưa nói được pipeline tốt hơn hay kém đi.
+
+- Repo đúng 3/3 lần. Loại, nguyên nhân, việc cần làm sai 3/3: pipeline tìm lỗi trong code mà không xét khả năng khách dán nguyên đoạn mẫu vào link. `check-bug` (đường DM) có bước soi dữ liệu khách đưa nên bắt được; brief báo cáo của pipeline chưa có bước đó.
+- Lần đầu báo cáo bị chặn vì judge coi "chưa rõ project" là "sai project". Đã nới đúng chỗ đó; hai lần sau đều ra báo cáo.
+- Năm case còn lại chưa có điểm: lượt chạy cả bộ bị hết hạn mức gói Claude giữa chừng nên đã bỏ. Giờ gặp hết hạn mức thì candidate dừng và không ghi vào `history.jsonl`.
+
 ## 11. Đóng Phase 5 (2026-12-17)
 
 Đóng theo quyết định của owner dù điểm candidate chưa ổn định (§10). Chuyển sang giai đoạn sau; cả bốn việc đã làm ở Phase 6 và Phase 7 (2026-12-25):
