@@ -64,6 +64,13 @@ test("detect theo file repo, bỏ qua engine chưa cài", () => {
   assert.equal(skipped.ok && skipped.engine, "codex");
 });
 
+test("đang chỉ dùng Claude thì bỏ qua engine người dùng nêu, cấu hình repo, và detect", () => {
+  const only = { ...base, claudeOnly: true, repoName: "web-admin", presentFiles: [".cursor", ".codex"] };
+  assert.deepEqual(chooseEngine(only), { ok: true, engine: "claude", reason: "đang chỉ dùng model Claude" });
+  assert.deepEqual(chooseEngine({ ...only, requested: "Cursor" }), { ok: true, engine: "claude", reason: "đang chỉ dùng model Claude, không dùng cursor" });
+  assert.equal(chooseEngine({ ...only, installed: ["cursor", "codex"] }).ok, false);
+});
+
 test("không có gì khớp thì dùng mặc định", () => {
   assert.deepEqual(chooseEngine(base), { ok: true, engine: "claude", reason: "mặc định" });
   assert.equal(chooseEngine({ ...base, installed: [] }).ok, false);

@@ -69,7 +69,8 @@ export async function buildRun({ runtime, url, run }) {
   const agents = {};
   for (const id of ids) {
     const spec = runtime.agents[id];
-    const tools = spec.tools ?? [];
+    // relay-forward chỉ mở ở phòng chính: đường này chưa bật gửi Lark.
+    const tools = (spec.tools ?? []).filter((tool) => tool !== "relay-forward");
     const env = tools.length === 0
       ? "Bạn không có tool product-ops. Chỉ dùng nội dung trong bản giao."
       : `Tool product-ops của bạn có tên \`${mcpTool(id, "<tên>")}\`, ví dụ tool \`${tools[0]}\` là \`${mcpTool(id, tools[0])}\`.`;
@@ -83,6 +84,7 @@ export async function buildRun({ runtime, url, run }) {
       description: await description(id),
       prompt,
       model: spec.model ?? "haiku",
+      ...(spec.effort ? { effort: spec.effort } : {}),
       tools: [...tools.map((tool) => mcpTool(id, tool)), ...(spec.builtin ?? [])],
       ...(tools.length ? { mcpServers: [{ [mcpName(id)]: mcpServer(id, tools, url, run) }] } : {}),
     };
@@ -122,6 +124,7 @@ ${prdNote}
   const args = [
     "-p",
     "--model", gateway.model ?? "haiku",
+    ...(gateway.effort ? ["--effort", gateway.effort] : []),
     "--system-prompt", system,
     "--tools", ["Agent", ...builtins].join(","),
     "--allowedTools", ["Agent", ...(gateway.tools ?? []).map((tool) => mcpTool("gateway", tool)), ...meegle.map(meegleTool), ...prd.map(prdTool)].join(","),

@@ -24,7 +24,7 @@ Hai đường chạy model:
 
 `run` và `eval` không tự nạp `.env.local`. Các script `npm run room`, `npm run bench`, và `npm run eval` nạp file đó nếu biến chưa có trong môi trường. Không in giá trị secret.
 
-Lượt model cần Cursor credential: `CURSOR_API_KEY`, `CURSOR_API_KEY_FILE`, `CURSOR_SERVICE_ACCOUNT_KEY`, hoặc `agent-sdk login`.
+Tới hết 7/1/2027 lượt model chạy bằng `claude -p`: cần `claude` trên `PATH`, đã `/login` bằng gói Claude. Dòng `[claude] mọi lượt chạy bằng Claude tới …` lúc khởi động là dấu hiệu runner Claude đang bật. Sau đó lượt model cần Cursor credential: `CURSOR_API_KEY`, `CURSOR_API_KEY_FILE`, `CURSOR_SERVICE_ACCOUNT_KEY`, hoặc `agent-sdk login`.
 
 ## 2. Lệnh đã định nghĩa
 
@@ -600,7 +600,7 @@ Nếu một bước fail, dừng ở bước đó, đọc artifact hoặc trace,
 
 ## Đường chạy Claude
 
-Cửa ngõ và agent con chạy bằng `claude -p` trên quota gói Claude. Server product-ops vẫn phải chạy, vì tool đi qua `POST /v1/tools/:name`.
+Đường này có trước runner Claude của phòng chính (README, mục Model) và dùng chung model từng vai. Cửa ngõ và agent con chạy bằng `claude -p` trên quota gói Claude. Server product-ops vẫn phải chạy, vì tool đi qua `POST /v1/tools/:name`.
 
 ```bash
 npm run dev:quiet

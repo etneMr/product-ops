@@ -27,15 +27,18 @@ export type UsageSession = UsageTotals & {
   createdAt: string;
   updatedAt: string;
   sourceMtimeMs: number;
+  /** Phần đã nằm trong tổng nhưng chạy bằng gói Claude, Cursor không trừ tiền. */
+  claude?: UsageTotals;
 };
 
+type TurnUsage = Partial<UsageTotals> & { provider?: unknown };
 type UsageTurn = {
   sessionId: string;
   turnId: string;
   at: string;
   channelId: string;
   title: string;
-  usage: Partial<UsageTotals>;
+  usage: TurnUsage;
 };
 
 type UsageKv = {
@@ -63,10 +66,11 @@ export type CursorCharge = {
   usd: number;
 };
 
-export function cursorCharge(row: UsageTotals): CursorCharge {
-  const cacheReadTokens = row.cacheReadTokens;
-  const freshInputTokens = Math.max(0, row.inputTokens - cacheReadTokens);
-  const outputTokens = row.outputTokens;
+export function cursorCharge(row: UsageTotals & { claude?: UsageTotals }): CursorCharge {
+  const claude = row.claude ?? emptyTotals();
+  const cacheReadTokens = row.cacheReadTokens - claude.cacheReadTokens;
+  const freshInputTokens = Math.max(0, row.inputTokens - claude.inputTokens - cacheReadTokens);
+  const outputTokens = row.outputTokens - claude.outputTokens;
   const usd =
     (freshInputTokens * GROK_47_FAST_PER_MILLION.input +
       cacheReadTokens * GROK_47_FAST_PER_MILLION.cacheRead +
@@ -103,7 +107,12 @@ export function applyTurn(prior: UsageSession | undefined, turn: UsageTurn): Usa
     cacheReadTokens: base.cacheReadTokens + count(turn.usage.cacheReadTokens),
     cacheWriteTokens: base.cacheWriteTokens + count(turn.usage.cacheWriteTokens),
     reasoningTokens: base.reasoningTokens + count(turn.usage.reasoningTokens),
+    claude: addClaude(base.claude, turn.usage),
   };
+}
+
+export function addClaude(prior: UsageTotals | undefined, usage: TurnUsage): UsageTotals | undefined {
+  return usage.provider === "claude" ? addTotals(prior ?? emptyTotals(), readTotals(usage)) : prior;
 }
 
 export async function rememberTurn(kv: UsageKv, turn: UsageTurn): Promise<void> {
@@ -167,7 +176,10 @@ export function renderUsagePart(input: {
   playgroundBase: string;
   rebuildHref: string;
 }): BoardPart {
-  const sum = input.rows.reduce<UsageTotals>((acc, row) => addTotals(acc, row), emptyTotals());
+  const sum = {
+    ...input.rows.reduce<UsageTotals>((acc, row) => addTotals(acc, row), emptyTotals()),
+    claude: input.rows.reduce<UsageTotals>((acc, row) => addTotals(acc, row.claude ?? emptyTotals()), emptyTotals()),
+  };
   const charged = cursorCharge(sum);
   const turns = input.rows.reduce((n, row) => n + row.turns, 0);
   const showWrite = sum.cacheWriteTokens > 0;
@@ -220,7 +232,7 @@ export function renderUsagePart(input: {
     <header class="page-head">
       <div>
         <h2>Token theo hội thoại</h2>
-        <p class="lede">Cursor trừ ${formatUsd(charged.usd)} cho ${formatNum(input.rows.length)} hội thoại, ${formatNum(turns)} lượt trên Grok 4.7 Fast.</p>
+        <p class="lede">Cursor trừ ${formatUsd(charged.usd)} cho ${formatNum(input.rows.length)} hội thoại, ${formatNum(turns)} lượt. Lượt chạy bằng gói Claude không tính tiền ở đây.</p>
       </div>
       <div class="actions"><a class="btn" href="${escapeAttr(input.rebuildHref)}">${refreshIcon()}Quét lại log</a></div>
     </header>
@@ -233,6 +245,7 @@ export function renderUsagePart(input: {
     <details class="howto panel">
       <summary><span class="chev" aria-hidden="true"></span>Cách tính tiền</summary>
       <ul>
+        <li>Đơn giá là của Grok 4.7 Fast. Token của lượt chạy bằng gói Claude vẫn đếm trong bảng, nhưng Cursor không trừ tiền.</li>
         <li>Input chưa nằm trong cache: $4 cho 1 triệu token. Cache đọc: $1. Output: $12.</li>
         <li>Input trong log đã gồm phần cache đọc, nên phần cache chỉ được tính một lần.</li>
         <li>Input của một hội thoại là tổng từng lần gọi model. Sáu lần gọi lại cả prompt thì input thành sáu lần số đó.</li>
@@ -344,6 +357,7 @@ async function scanSession(sessionsDir: string, sessionId: string, mtimeMs: numb
   const folder = path.join(sessionsDir, sessionId);
   const meta = await readSessionMeta(path.join(folder, "session.json"));
   const totals = emptyTotals();
+  let claude: UsageTotals | undefined;
   const turnIds: string[] = [];
   let preview = "";
   let updatedAt = meta.updatedAt;
@@ -366,6 +380,7 @@ async function scanSession(sessionsDir: string, sessionId: string, mtimeMs: numb
       totals.cacheReadTokens += count(turn.usage.cacheReadTokens);
       totals.cacheWriteTokens += count(turn.usage.cacheWriteTokens);
       totals.reasoningTokens += count(turn.usage.reasoningTokens);
+      claude = addClaude(claude, turn.usage);
       if (turn.at > updatedAt) updatedAt = turn.at;
     }
   } finally {
@@ -384,6 +399,7 @@ async function scanSession(sessionsDir: string, sessionId: string, mtimeMs: numb
     createdAt: meta.createdAt,
     updatedAt,
     sourceMtimeMs: mtimeMs,
+    claude,
   };
 }
 
@@ -424,14 +440,14 @@ function previewFrom(line: string): string {
   }
 }
 
-function turnFrom(line: string): { turnId: string; at: string; usage: Partial<UsageTotals> } | undefined {
+function turnFrom(line: string): { turnId: string; at: string; usage: TurnUsage } | undefined {
   try {
     const parsed = JSON.parse(line) as {
       type?: string;
       turnId?: unknown;
       index?: unknown;
       at?: unknown;
-      data?: { usage?: Partial<UsageTotals> };
+      data?: { usage?: TurnUsage };
     };
     if (parsed.type !== "turn.completed" || parsed.data?.usage === undefined) return undefined;
     const turnId =
@@ -454,7 +470,6 @@ function turnIdFallback(): number {
 
 function asSession(value: unknown): UsageSession | undefined {
   if (!isRecord(value) || typeof value.sessionId !== "string") return undefined;
-  const totals = emptyTotals();
   return {
     sessionId: value.sessionId,
     title: typeof value.title === "string" ? value.title : "",
@@ -466,7 +481,14 @@ function asSession(value: unknown): UsageSession | undefined {
     createdAt: typeof value.createdAt === "string" ? value.createdAt : "",
     updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : "",
     sourceMtimeMs: count(value.sourceMtimeMs),
-    inputTokens: count(value.inputTokens ?? totals.inputTokens),
+    ...readTotals(value),
+    claude: isRecord(value.claude) ? readTotals(value.claude) : undefined,
+  };
+}
+
+function readTotals(value: { [K in keyof UsageTotals]?: unknown }): UsageTotals {
+  return {
+    inputTokens: count(value.inputTokens),
     outputTokens: count(value.outputTokens),
     cacheReadTokens: count(value.cacheReadTokens),
     cacheWriteTokens: count(value.cacheWriteTokens),

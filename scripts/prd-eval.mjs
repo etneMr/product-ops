@@ -1,6 +1,6 @@
 // Eval tra PRD với kho giả: một lượt kho đang chạy, một lượt kho không chạy. Không gọi rag-be thật.
 // usage: node scripts/prd-eval.mjs [--claude [--url <base>] [--attempts 1]] [--only quote,off]
-//   mặc định chạy agent-sdk eval (Cursor). --claude chạy claude-eval (gói Claude), cần server product-ops đang chạy.
+//   mặc định chạy agent-sdk eval. --claude chạy claude-eval (gói Claude), cần server product-ops đang chạy.
 import { spawn } from "node:child_process";
 
 const { tsImport } = await import("tsx/esm/api");

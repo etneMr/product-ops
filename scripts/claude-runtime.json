@@ -1,22 +1,27 @@
 {
-  "$comment": "Đường chạy Claude: cửa ngõ là claude -p, agent con là --agents. model: haiku | sonnet | opus hoặc ID đầy đủ. tools: tool product-ops qua MCP proxy theo vai. builtin: tool có sẵn của Claude CLI. relay-forward không mở ở đường này. gateway.meegle: tool đọc Meegle mở cho cửa ngõ khi có MEEGLE_MCP_TOKEN. gateway.prd: tool đọc kho PRD (rag-be) mở khi có PRD_TOKEN và kho trả lời được.",
+  "$comment": "Model Claude của từng vai, dùng cho cả hai đường. (1) Phòng chính (DM, web, listener, npm run room/bench/eval): tới hết until, bot/lib/claude-runner.ts chạy mọi lượt bằng claude -p và không gọi Cursor; qua until thì khởi động lại server là về model ghi trong agent.ts. (2) npm run claude-room và claude-eval. until là 15:00 ngày 8/1 giờ Việt Nam, tức hết ngày 7/1 theo giờ Mỹ, vì Cursor chỉ báo ngày reset mà không báo múi giờ. model: haiku | sonnet | opus (Claude CLI trên máy chọn phiên bản) hoặc ID đầy đủ; CLI cũ hơn model thì ID đầy đủ bị cảnh báo unrecognized_model. effort: low | medium | high | xhigh | max. tools: tool product-ops của vai. builtin: tool có sẵn của Claude CLI. shell: chỉ phòng chính, mở lệnh git chỉ đọc và lệnh giải mã. gateway.hide: tool không đưa cho cửa ngõ ở phòng chính; các tool còn lại đều mở. gateway.tools, meegle, prd: chỉ dùng cho claude-room. relay-forward không mở ở claude-room.",
+  "until": "2027-01-08T15:00:00+07:00",
   "gateway": {
-    "model": "haiku",
+    "model": "sonnet",
+    "effort": "medium",
+    "why": "Chọn route, gọi đúng thứ tự các agent, trả câu hỏi PRD và tra log: prompt dài, nhiều bước.",
     "tools": ["room", "prd-table", "read-link", "read-image", "projects", "trace-repo", "repo-agent", "lark", "check-log"],
+    "hide": ["plan-model", "relay-forward", "save-plan"],
     "skills": ["intake", "prd-lookup", "prd-fields", "log-check"],
     "meegle": ["get_workitem_brief", "get_workitem_field_meta", "list_todo", "search_by_mql", "search_project_info"],
     "prd": ["search_requirements", "get_requirement", "get_outline", "list_sources", "list_changes"]
   },
   "agents": {
-    "classify": { "model": "haiku", "tools": ["room"] },
-    "find-bug": { "model": "haiku" },
-    "check-bug": { "model": "haiku", "builtin": ["Read", "Grep", "Glob"] },
-    "prd-digest": { "model": "haiku", "tools": ["lark"], "skills": ["prd-outline", "prd-fields", "lark"] },
-    "summarize-report": { "model": "haiku" },
-    "clarify": { "model": "haiku" },
-    "coding": { "model": "haiku", "tools": ["projects"], "builtin": ["Read", "Grep", "Glob"] },
-    "judge": { "model": "haiku", "tools": ["room"] },
-    "output": { "model": "haiku" },
-    "tuner": { "model": "haiku", "tools": ["save-plan"], "builtin": ["Read", "Glob"] }
+    "classify": { "model": "haiku", "effort": "medium", "why": "Chọn một trong tám route, viết năm dòng.", "tools": ["room"] },
+    "find-bug": { "model": "sonnet", "effort": "medium", "why": "Nối triệu chứng với log rồi kết luận." },
+    "check-bug": { "model": "opus", "effort": "medium", "why": "Khó nhất: đọc source FE và BE, đặt giả thuyết, chứng minh.", "tools": ["check-log", "read-link", "read-image"], "builtin": ["Read", "Grep", "Glob"], "shell": true },
+    "prd-digest": { "model": "sonnet", "effort": "medium", "why": "Tài liệu dài, phải giữ nguyên văn từng mục.", "tools": ["lark", "read-link"], "skills": ["prd-outline", "prd-fields", "lark"] },
+    "summarize-report": { "model": "haiku", "effort": "medium", "why": "Rút gọn một đoạn đã có sẵn." },
+    "clarify": { "model": "sonnet", "effort": "low", "why": "Đối chiếu yêu cầu với PRD để tìm chỗ lệch." },
+    "coding": { "model": "sonnet", "effort": "medium", "why": "Tìm đường chạy thật trong repo và viết bản giao.", "tools": ["projects"], "builtin": ["Read", "Grep", "Glob"] },
+    "judge": { "model": "haiku", "effort": "medium", "why": "Chấm pass, retry, ask theo danh sách có sẵn.", "tools": ["room"] },
+    "output": { "model": "haiku", "effort": "medium", "why": "Viết lại bản đã chấm thành câu ngắn.", "tools": ["relay-forward"] },
+    "lark-relay": { "model": "haiku", "effort": "low", "why": "Không còn trong phòng, chỉ dùng khi bench." },
+    "tuner": { "model": "opus", "effort": "medium", "why": "Đọc nhiều case và viết plan sửa prompt; chạy hiếm.", "tools": ["save-plan"], "builtin": ["Read", "Glob"] }
   }
 }

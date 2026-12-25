@@ -152,6 +152,7 @@ export type EngineChoice = { ok: true; engine: EngineId; reason: string } | { ok
 /**
  * Thứ tự: engine người dùng nêu > repos[tên|path] > detect theo file repo > default > engine đầu tiên đã cài.
  * Engine người dùng nêu hoặc cấu hình riêng cho repo mà chưa cài thì báo lỗi, không tự đổi.
+ * `claudeOnly` (tới hết `until` trong scripts/claude-runtime.json): luôn là claude, bỏ qua cả thứ tự trên.
  */
 export function chooseEngine(input: {
   requested?: string;
@@ -160,11 +161,17 @@ export function chooseEngine(input: {
   config: RepoAgentConfig;
   presentFiles: readonly string[];
   installed: readonly EngineId[];
+  claudeOnly?: boolean;
 }): EngineChoice {
   const { config, installed } = input;
   const missing = (engine: EngineId) =>
     `Engine ${engine} chưa cài trên máy (lệnh ${config.engines[engine].command}). Đã cài: ${installed.join(", ") || "không có"}.`;
   const requested = input.requested?.trim().toLowerCase();
+  if (input.claudeOnly === true) {
+    if (!installed.includes("claude")) return { ok: false, error: missing("claude") };
+    const swapped = requested && requested !== "claude" ? `, không dùng ${requested}` : "";
+    return { ok: true, engine: "claude", reason: `đang chỉ dùng model Claude${swapped}` };
+  }
   if (requested) {
     if (!isEngine(requested)) return { ok: false, error: `Không biết engine ${requested}. Có: ${ENGINE_IDS.join(", ")}.` };
     return installed.includes(requested) ? { ok: true, engine: requested, reason: "người dùng chọn" } : { ok: false, error: missing(requested) };

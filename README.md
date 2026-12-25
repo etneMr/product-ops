@@ -21,7 +21,8 @@ Prompt của agent nằm ở `bot/instructions.md`. Hướng dẫn cho coding ag
 ## Yêu cầu
 
 - Node 22.13 trở lên. Không chạy CLI bằng Bun.
-- Tài khoản Cursor đã đăng nhập: `npx agent-sdk login`, hoặc biến `CURSOR_API_KEY`. Lượt chạy của model cần cái này.
+- Claude Code CLI (`claude`) trên `PATH`, đã `/login` bằng gói Claude. Tới hết 7/1/2027 mọi lượt chạy của model dùng cái này, xem [Model](#model-chỉ-dùng-claude-tới-hết-712027).
+- Sau thời điểm đó: tài khoản Cursor đã đăng nhập bằng `npx agent-sdk login`, hoặc biến `CURSOR_API_KEY`.
 - [`lark-cli`](https://www.npmjs.com/package/@larksuite/cli) trên `PATH` (hoặc đặt `LARK_CLI` là đường dẫn tới nó), đã `config init` cho app Lark và `auth login`.
 
 ## Cài đặt
@@ -60,7 +61,27 @@ Mở `http://127.0.0.1:5173/`. Agent dev process tự nạp `.env.local`.
 npm run dev:quiet
 ```
 
+### Model: chỉ dùng Claude tới hết 7/1/2027
+
+Hạn mức tháng của Cursor đã hết và chỉ mở lại ngày 7/1/2027. Hạn mức này tính cho cả tài khoản, nên đổi sang model khác của Cursor vẫn bị chặn. Vì vậy trong thời gian này mọi lượt (DM, web, listener, lịch, `room`, `bench`, `eval`) chạy bằng `claude -p` trên quota gói Claude và không gọi Cursor.
+
+| Vai | Model | Lý do |
+| --- | --- | --- |
+| Cửa ngõ | sonnet | Chọn route, gọi đúng thứ tự agent, trả câu PRD và log |
+| `check-bug`, `tuner` | opus | Đọc source nhiều nơi rồi chứng minh; đọc nhiều case rồi viết plan |
+| `find-bug`, `prd-digest`, `coding`, `clarify` | sonnet | Nối log, giữ nguyên văn tài liệu dài, tìm đường chạy trong repo, tìm chỗ lệch PRD |
+| `classify`, `summarize-report`, `judge`, `output`, `lark-relay` | haiku | Đầu ra ngắn theo khuôn có sẵn |
+
+- `haiku`, `sonnet`, `opus` là bí danh: Claude CLI trên máy chọn phiên bản. CLI 2.1.348 dùng bản 5.5 cho cả ba.
+- Đổi model hoặc ngày kết thúc ở [`scripts/claude-runtime.json`](scripts/claude-runtime.json), rồi khởi động lại server. `until` là 15:00 ngày 8/1 giờ Việt Nam, tức hết 7/1 theo giờ Mỹ, vì Cursor không ghi múi giờ.
+- Qua `until`, lần khởi động server kế tiếp quay về model Cursor ghi trong `agent.ts`.
+- Trong hạn không có đường lùi về Cursor. Gói Claude hết hạn mức thì lượt báo `Gói Claude hết hạn mức: …` kèm giờ mở lại.
+- `repo-agent` cũng chỉ chạy `claude`, kể cả khi repo có `.cursor` hoặc người dùng nêu engine khác.
+- `scripts/patch-claude-runner.mjs` nối [`bot/lib/claude-runner.ts`](bot/lib/claude-runner.ts) vào SDK, chạy ở `postinstall` và trước mỗi lệnh `npm run` có gọi model. Nâng SDK mà không nối được thì lệnh dừng với lỗi, không lặng lẽ quay về Cursor.
+
 ### Model riêng theo từng agent (`plan-model`)
+
+Trong thời gian chỉ dùng Claude, phần này chỉ còn tác dụng với `npm run bench -- classify`, triage, và report của listener.
 
 Mỗi subagent có thể chạy bằng model khác Cursor qua file `bot/subagents/<id>/model.dev.local.json` (Git bỏ qua). Thiếu file hoặc `enabled: false` thì agent dùng Cursor như cũ. Phase 0 mới bật cho `classify`; [mẫu cấu hình](bot/subagents/classify/model.dev.example.json).
 

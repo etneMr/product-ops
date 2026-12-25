@@ -1,5 +1,6 @@
 import { defineTool } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
+import { claudeOnly } from "../lib/claude-models";
 import {
   BRANCH_KINDS,
   branchSlug,
@@ -75,7 +76,7 @@ export default defineTool({
       if (input.path === undefined) return { ok: true, action: "engines", installed, default: config.default };
       const repo = await locateRepo(input.path);
       if (!repo.ok) return { ok: false, action: "engines", installed, error: repo.error };
-      const choice = chooseEngine({ repoPath: repo.path, repoName: repo.name, config, installed, presentFiles: await presentFiles(repo.path, config) });
+      const choice = chooseEngine({ repoPath: repo.path, repoName: repo.name, config, installed, presentFiles: await presentFiles(repo.path, config), claudeOnly: claudeOnly() });
       return { ok: choice.ok, action: "engines", installed, default: config.default, path: repo.path, choice };
     }
 
@@ -130,6 +131,7 @@ export default defineTool({
         config,
         installed,
         presentFiles: await presentFiles(prepared.worktree, config),
+        claudeOnly: claudeOnly(),
       });
       if (!choice.ok) return { ok: false, action: "start", error: choice.error, installed };
       const job: Job = {
@@ -171,6 +173,9 @@ export default defineTool({
 
     if (input.action === "reply") {
       if (current.status === "prepared") return { ok: false, action: "reply", error: "Job chưa start." };
+      if (claudeOnly() && current.engine !== "claude") {
+        return { ok: false, action: "reply", ...summary(current), error: `Job này chạy bằng ${current.engine}, mà hiện chỉ dùng model Claude. Gọi prepare rồi start job mới, kèm việc còn lại trong bản giao.` };
+      }
       // Đang chạy: dừng lượt này rồi chạy tiếp đúng phiên với tin mới, như chen ngang một phiên Claude.
       const stopped = await stopForSteer(current);
       if (!stopped.ok) return { ok: false, action: "reply", ...summary(current), error: stopped.error };

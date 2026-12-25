@@ -1,10 +1,11 @@
 import { defineEval } from "@grok/agent-sdk/evals";
+import { claudeOnly } from "../bot/lib/claude-models";
 import { loadPlanModel } from "../bot/lib/plan-model";
 import { CLASSIFY_CASES } from "./classify-cases";
 import { benchMessage, classifyShape, onlyAgent } from "./shape";
 
 // Khi classify bật model riêng, lượt Cursor chỉ được chuyển tiếp qua plan-model đúng một lần.
-const planModel = loadPlanModel("classify") !== undefined;
+const planModel = !claudeOnly() && loadPlanModel("classify") !== undefined;
 
 export default defineEval({
   tags: ["bench", "classify"],

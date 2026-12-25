@@ -71,10 +71,11 @@ Các subagent: `classify`, `find-bug`, `check-bug`, `prd-digest`, `summarize-rep
 
 ### 3.2. Runtime và model
 
+- Tới hết 7/1/2027 mọi lượt chạy bằng Claude CLI trên quota gói Claude, vì hạn mức tháng của Cursor đã hết. `bot/lib/claude-runner.ts` thay runner của SDK; model từng vai và thời điểm kết thúc ở `scripts/claude-runtime.json`. Ba gạch đầu dòng dưới đây là cấu hình khi hết hạn đó.
 - Gateway dùng `grok-4.7`, reasoning high.
 - `classify`, `judge`, `output` khai báo cùng model với reasoning riêng.
 - Subagent còn lại inherit model gateway.
-- Chưa có model-provider abstraction hoặc multi-provider runtime.
+- Hai runtime (Claude, Cursor) đổi theo ngày, không trộn trong cùng một server.
 - Runtime chính là local Node.js; CLI không chạy bằng Bun.
 
 ### 3.3. Integration hiện có
@@ -110,7 +111,7 @@ App Lark và owner hiện hardcode tại `bot/lib/lark-bin.ts` và `bot/lib/rela
 Yêu cầu:
 
 - Node.js 22.13 trở lên.
-- Cursor login hoặc `CURSOR_API_KEY` cho model turns.
+- `claude` đã `/login` bằng gói Claude cho model turns tới hết 7/1/2027; sau đó là Cursor login hoặc `CURSOR_API_KEY`.
 - `lark-cli` trên `PATH`, đã `config init` và `auth login`.
 - `.env.local` có `MEEGLE_MCP_TOKEN` nếu dùng Meegle, `PRD_TOKEN` nếu dùng kho PRD.
 
@@ -376,7 +377,7 @@ Không chặn Phase 0, nhưng cần trước khi chạy Lark detection thật:
 - Không có Grafana investigation.
 - Không có durable incident queue/checkpoint.
 - Không có approved Project/Global Memory.
-- Không có multi-provider runtime.
+- Tin gửi thêm khi lượt Claude đang chạy được xếp thành lượt kế tiếp, không chen vào lượt đang chạy như runner Cursor.
 - Không có automatic push, PR, deploy hoặc Meegle write.
 - Requirement Specification v0.3 chỉ tồn tại trong handover đầu vào ngoài repository; bảng FUN/MEM/AUTO cũ không phải source có thể kiểm lại từ checkout này.
 

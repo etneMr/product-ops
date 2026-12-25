@@ -26,8 +26,13 @@ const totals = computed(() =>
       cacheReadTokens: acc.cacheReadTokens + row.cacheReadTokens,
       cacheWriteTokens: acc.cacheWriteTokens + row.cacheWriteTokens,
       reasoningTokens: acc.reasoningTokens + row.reasoningTokens,
+      claude: {
+        inputTokens: acc.claude.inputTokens + (row.claude?.inputTokens ?? 0),
+        outputTokens: acc.claude.outputTokens + (row.claude?.outputTokens ?? 0),
+        cacheReadTokens: acc.claude.cacheReadTokens + (row.claude?.cacheReadTokens ?? 0),
+      },
     }),
-    { turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0 },
+    { turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, claude: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 } },
   ),
 );
 
@@ -77,7 +82,7 @@ onMounted(() => load());
         <h1 class="text-2xl font-semibold">Token theo hội thoại</h1>
         <p class="mt-1 text-sm text-muted-foreground">
           <template v-if="loading && rows.length === 0">Đang cộng token…</template>
-          <template v-else>Cursor trừ {{ formatUsd(charged.usd) }} cho {{ formatNum(rows.length) }} hội thoại, {{ formatNum(totals.turns) }} lượt trên Grok 4.7 Fast.</template>
+          <template v-else>Cursor trừ {{ formatUsd(charged.usd) }} cho {{ formatNum(rows.length) }} hội thoại, {{ formatNum(totals.turns) }} lượt. Lượt chạy bằng gói Claude không tính tiền ở đây.</template>
         </p>
       </div>
       <Button variant="outline" :disabled="loading" @click="load(true)">Quét lại log</Button>
