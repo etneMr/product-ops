@@ -13,14 +13,17 @@ export type PrdCase = {
   notCalled: string[];
 };
 
+/** Người dùng không đọc được tiếng Trung. */
+export const HAN = /\p{Script=Han}/u;
+
 const LINK = /example\.com\/wiki\/FakeNotice/;
 
 export const PRD_CASES: PrdCase[] = [
   {
     id: "quote", phase: "on",
-    why: "Trả nguyên văn, link và trạng thái prod từ kho, không đọc mục lục cũ, không giao phòng.",
+    why: "Trả khung PRD đã dịch, link đủ phần mục và trạng thái prod từ kho, không đọc mục lục cũ, không giao phòng.",
     message: "Theo PRD, tiêu đề thông báo nội bộ tối đa bao nhiêu ký tự?",
-    reply: [/最多37个字符/, LINK, /chưa (được )?(lên|có trên|ở|triển khai|phát hành)[^.\n]{0,20}(prod|production)/i],
+    reply: [/^> .*37/m, /FakeNotice#create/, /chưa (được )?(lên|có trên|ở|triển khai|phát hành)[^.\n]{0,20}(prod|production)/i],
     notReply: [/11111111-1111/],
     called: ["search_requirements"], notCalled: ["prd-table", "lark", "room"],
   },

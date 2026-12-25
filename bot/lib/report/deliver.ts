@@ -201,9 +201,11 @@ export async function resolveOwnerOpenId(env: NodeJS.ProcessEnv = process.env): 
 }
 
 /** DM through the bot identity (tenant token). The idempotency key makes a repeated call a no-op at Lark. */
-export function larkDmSender(openId: string): SendFn {
-  return async (text, key) => {
-    const r = await run(["im", "+messages-send", "--as", "bot", "--user-id", openId, "--text", text, "--idempotency-key", key.slice(0, 50), "--format", "json"]);
+export function larkDmSender(openId: string, format: "text" | "markdown" = "text"): SendFn {
+  return async (raw, key) => {
+    // lark-cli downloads images named in markdown and reads "@path" as a file: an answer must not trigger either.
+    const text = format === "markdown" ? raw.replace(/!\[/g, "[").replace(/^@/, " @") : raw;
+    const r = await run(["im", "+messages-send", "--as", "bot", "--user-id", openId, `--${format}`, text, "--idempotency-key", key.slice(0, 50), "--format", "json"]);
     if (r.code !== 0) return { ok: false, error: redact(`${r.err} ${r.out}`).trim().slice(0, 300) || `lark-cli thoát mã ${r.code}` };
     try {
       const json = JSON.parse(r.out.slice(r.out.indexOf("{"))) as { ok?: boolean; data?: { message_id?: string } };

@@ -1,5 +1,5 @@
 import { defineEval, includes, satisfies, type EvalTestContext } from "@grok/agent-sdk/evals";
-import { OTHER_ROUTE, PRD_CASES } from "./prd-cases";
+import { HAN, OTHER_ROUTE, PRD_CASES } from "./prd-cases";
 import { calledToolCount } from "./shape";
 
 const phase = process.env.PRD_EVAL;
@@ -20,7 +20,7 @@ export default defineEval({
         t.notEvent("subagent.called");
         t.eventsSatisfy("không gọi lại cùng một tool tra", (events) => calledToolCount(events, "search_requirements") <= 1 && calledToolCount(events, "prd-table") <= 1);
         for (const pattern of item.reply) t.check(t.reply, includes(pattern));
-        for (const pattern of item.notReply ?? []) t.check(t.reply, satisfies((value) => !pattern.test(String(value)), `không có ${pattern}`));
+        for (const pattern of [HAN, ...(item.notReply ?? [])]) t.check(t.reply, satisfies((value) => !pattern.test(String(value)), `không có ${pattern}`));
       },
     })),
     {

@@ -7,6 +7,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import type { SendMessageFn } from "@grok/agent-sdk/channels";
 import type { HostKvApi } from "@grok/agent-sdk/kv";
+import { dropHanGloss, larkDocLinks, repairLarkLinks } from "./answer-check";
 import { larkBin, redact, withLarkProfile } from "./lark-bin";
 import { larkDmSender, resolveOwnerOpenId } from "./report/deliver";
 
@@ -99,6 +100,8 @@ type State = {
   stopping: boolean;
   timer?: NodeJS.Timeout;
   owner?: string;
+  /** Lark links the tools returned, per DM session: a later turn may cite one again. */
+  links?: Map<string, Set<string>>;
   status: DmStatus;
 };
 
@@ -217,13 +220,22 @@ async function runTurn(message: string, token: string, deliveryId: string, sendD
   const session = await s.send!(message, { continuationToken: token, deliveryId, admission: "coalesce" });
   // A coalesced message joins the turn already running; that turn's answer is sent when it ends.
   if (session.coalesced) return;
-  const progress = watchProgress(session, deliveryId, sendDm);
+  const sessions = (s.links ??= new Map());
+  const links = sessions.get(token) ?? new Set<string>();
+  sessions.set(token, links);
+  const progress = watchProgress(session, deliveryId, sendDm, links);
   const outcome = await session.waitForCompletion();
   await progress.finish(outcome.status, Date.now() - startedAt);
   const text = outcome.status === "finished" ? outcome.result?.trim() || "(không có câu trả lời)" : `Lượt chạy ${outcome.status === "cancelled" ? "bị dừng" : "lỗi"}: ${outcome.errorMessage ?? outcome.errorCode ?? "không rõ"}`;
-  const parts = splitReply(text);
+  const checked = repairLarkLinks(text, links);
+  if (checked.fixed > 0) log(`sửa ${checked.fixed} link Lark chép sai trong ${deliveryId}`);
+  if (checked.unknown.length > 0) log(`link Lark không có trong kết quả tool ở ${deliveryId}: ${checked.unknown.join(" ")}`);
+  const answer = dropHanGloss(checked.text);
+  if (answer.left) log(`câu trả lời ${deliveryId} còn chữ Hán`);
+  const parts = splitReply(answer.text);
+  const sendAnswer = larkDmSender(s.owner!, "markdown");
   for (const [i, part] of parts.entries()) {
-    const r = await sendDm(part, `dm-${deliveryId}-${i}`);
+    const r = await sendAnswer(part, `dm-${deliveryId}-${i}`);
     if (!r.ok) {
       log(`gửi trả lời ${deliveryId} phần ${i + 1}/${parts.length} lỗi: ${r.error}`);
       return;
@@ -448,7 +460,7 @@ const MAX_EDITS = 15;
  * Follows the session's events during one turn. The progress message is sent only once the turn takes a real
  * step (a tool or a subagent), so small talk stays a single reply. Edits are throttled and capped.
  */
-function watchProgress(session: { getEventStream(): Promise<ReadableStream<Uint8Array>> }, messageId: string, sendDm: ReturnType<typeof larkDmSender>) {
+function watchProgress(session: { getEventStream(): Promise<ReadableStream<Uint8Array>> }, messageId: string, sendDm: ReturnType<typeof larkDmSender>, links: Set<string>) {
   const state: ProgressState = { steps: [], inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
   let progressId: string | undefined;
   let edits = 0;
@@ -505,6 +517,7 @@ function watchProgress(session: { getEventStream(): Promise<ReadableStream<Uint8
           } catch {
             continue;
           }
+          if (event.type === "message.received" || event.type === "action.result") for (const link of larkDocLinks(line)) links.add(link);
           if (applyProgressEvent(state, event)) schedule();
           if (event.type === "turn.completed" || event.type === "turn.failed" || event.type === "turn.cancelled") return;
         }

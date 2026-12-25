@@ -1,5 +1,5 @@
 import { CLASSIFY_CASES } from "./classify-cases";
-import { OTHER_ROUTE, PRD_CASES } from "./prd-cases";
+import { HAN, OTHER_ROUTE, PRD_CASES } from "./prd-cases";
 import { benchMessage, clarifyAnalysis, classifyShape, codingReport, hasParts, judgeShape, startsWithAsk, subagentText } from "./shape";
 
 /**
@@ -247,7 +247,7 @@ const PRD: ClaudeCase[] = PRD_CASES.filter((item) => item.phase === process.env.
     for (const tool of ["search_requirements", "prd-table"]) if (t.toolCount(tool) > 1) t.failures.push(`gọi ${tool} quá một lần`);
     if (t.run.subagents.length) t.failures.push(`giao agent con: ${t.run.subagents.map((sub) => sub.name).join(", ")}`);
     for (const pattern of item.reply) t.reply(pattern);
-    for (const pattern of item.notReply ?? []) if (pattern.test(t.run.finalText)) t.failures.push(`câu cuối có ${pattern}`);
+    for (const pattern of [HAN, ...(item.notReply ?? [])]) if (pattern.test(t.run.finalText)) t.failures.push(`câu cuối có ${pattern}`);
   },
 }));
 if (process.env.PRD_EVAL === OTHER_ROUTE.phase) {
