@@ -58,22 +58,46 @@ Thứ tự: 1 → 2 → 3 (dùng được: chỉ tái hiện, không sửa) → 
 | Câu | Quyết định |
 | --- | --- |
 | Tái hiện bằng gì | BE không có server local, nên **chỉ tái hiện ở FE với BE giả**: unit/integration test bắn sự kiện realtime và response giả vào store/query (kiểu `apps/workbench/src/features/chat/store/__tests__/realtime-events.test.ts`). E2e trên UAT để sau, cần owner cấp môi trường và tài khoản test. Lỗi chỉ tái hiện được khi có BE thật thì kết quả là `cannot_reproduce_here` |
-| Base để sửa | Ref report đã đọc (`main@sha` đã ghim) |
+| Base để sửa | Ref report đã đọc (`main@sha` đã ghim). Từ 22/12: mặc định là nhánh gốc mới nhất trên remote; muốn đúng bản report đã đọc thì nêu `ref@sha` |
 | Repo được sửa | Chỉ `wellytalk-monorepo` |
-| Lệnh DM | Hai lệnh tách riêng: "tái hiện" trước, owner xem kết quả rồi mới "sửa". Nhánh `product-ops/<incidentId>` |
+| Lệnh DM | Hai lệnh tách riêng: "tái hiện" trước, owner xem kết quả rồi mới "sửa". Nhánh `product-ops/<incidentId>`; từ 22/12 đổi sang `hango/<kind>/…` |
 
 ## 7. Ngoài phạm vi (giữ lại từ các phase trước)
 
-- Bản deploy và GitLab API (MR, deployments).
-- PRD/Meegle theo triệu chứng trong CLI candidate.
-- Lần theo `visitor_uid` → `conv_id` → `conversation closed` trong nhánh `grafana`.
-- Chạy candidate nhiều lần mỗi case để tách nhiễu.
+Đã làm cùng Phase 7 (2026-12-25):
 
-## 8. Tiến độ (2026-12-21)
+- PRD/Meegle theo triệu chứng trong CLI candidate.
+- Lần theo `visitor_uid` → `conv_id` → `conversation closed` trong nhánh `grafana`, chung một ngân sách truy vấn.
+- Chạy candidate nhiều lần mỗi case (`--repeat N`), summary liệt kê điểm nào đổi giữa các lần.
+- Bản deploy suy từ tag `release-vX.Y.Z` mới nhất trước lúc báo lỗi, luôn ghi là chưa chứng minh prod chạy bản đó.
+
+Còn ngoài phạm vi:
+
+- GitLab API (MR, deployments): cần owner cấp token chỉ đọc. Có nó mới biết chắc prod chạy commit nào.
+- E2e trên UAT: cần owner cấp môi trường và tài khoản test.
+
+## 8. Tiến độ (cập nhật 2026-12-25)
 
 | Bước | Trạng thái | Ghi chú |
 | --- | --- | --- |
-| 1 | Xong | `bot/lib/repo-agent.ts`: mọi lệnh git của host đi qua `runGit` (worktree add ở chế độ `work`, còn lại ở chế độ `read`). Bỏ `fetch` và `remote get-url`. Nhánh `product-ops/<slug>-<id4>`; `incidentId` vào tên nhánh ở bước 2. Base mặc định `main`, không có thì `origin/main`; `base` dạng `ref@sha` (provenance của report) dựng worktree đúng commit đó. Có test trên repo tạm với remote không tới được. Lệnh `check` của repo vẫn chạy qua `/bin/sh`, và engine tự `git add/commit` bằng quyền của nó trong worktree: wrapper không bọc hai đường này. |
+| 1 | Xong | Mọi lệnh git của host đi qua `runGit`. Đổi so với bản đầu (theo cách dùng thật từ 22/12): `prepare` **có** `fetch` đúng nhánh gốc để dựng từ code mới nhất, fetch lỗi thì dừng; nhánh theo mẫu của owner `hango/<kind>/<ticket>-<việc>`; mặc định `place: repo` (chuyển chính checkout của owner, chỉ khi cây sạch), hoặc `worktree`. Base dạng `ref@sha` dựng đúng commit đó, không fetch. |
+| 2 | Xong | Lệnh vào qua DM (§9). "Tái hiện" và "sửa" là hai lệnh riêng: `repo-agent` `start` với `mode: reproduce`, rồi `fix` trên đúng job đó. Trả lời vào tin báo cáo thì nội dung báo cáo được đưa kèm dưới dạng dữ liệu, nên không cần nhắc lại incident. Repo ngoài `onlyRepos` (`repo-agents.json`, hiện chỉ `wellytalk-monorepo`) chỉ được đánh giá. |
+| 3 | Xong | `bot/lib/repro.ts`. Engine trả lệnh test + dấu hiệu fail; host tự chạy hai lần và ra `reproduced`, `not_reproduced`, `cannot_reproduce_here`, hoặc bác lời engine. Bác khi: test pass, lần có lần không, hết giờ, lỗi môi trường, thiếu dấu hiệu, hoặc có file sản phẩm bị đổi. Lệnh không qua shell, chỉ nhận lệnh test, chạy với môi trường đã bỏ token. |
+| 4 | Xong | Action `fix`: từ chối khi chưa `reproduced`, trừ khi owner nói rõ là cứ sửa. Sau khi sửa host chạy lại đúng test đó; test bị sửa đi thì không đạt. |
+| 5 | Xong | `judge` và `output` nhận verdict, lệnh và dấu hiệu do host đưa; lời engine mà host bác thì không được viết là đã tái hiện. |
+| 6 | Xong | `reproduce` nằm trong `missingBranches` khi đáp án của owner có bước tái hiện. |
+| 7 | Xong | `classify` (`coding-reproduce`, `coding-reproduce-reply`), `coding-reproduce`, `judge` (3 case), `output` (2 case), `intake/coding-reproduce-then-fix`. Luật ở host (không phải owner, tin group, trùng tin, tin lỡ) có unit test với `lark-cli` giả; chặn push có test trên tham số engine. |
+
+### 8.1. Chạy thật trên `wellytalk-monorepo` (2026-12-25)
+
+Case `om_local_assign_blank`, engine Claude Opus, worktree riêng tại `main@07c55f4`. Nhánh trên máy: `hango/fix/tai-hien-bang-test-workbench-mat-chi-tie`, chưa push.
+
+- **Tái hiện: được.** Test bắn sự kiện gán thật vào store; host chạy hai lần, cả hai fail với `expected undefined to be '9101'`. Test chứng minh: khi `clearDetail` chạy lúc query đã có data thì `useContactDetail` không tải lại, màn hình trống. Test **chưa** chứng minh việc "chat đang chọn" bị lệch xảy ra thật; phần đó được giả lập.
+- **Sửa: được.** Commit `df9578d51` trên cùng nhánh: hook tự tải lại khi chi tiết của chat đang mở bị xóa. Host chạy lại đúng test đó: fail 5/5 trước, pass 5/5 sau; cả 6 cổng đạt. `judge` vẫn yêu cầu engine chạy lại format, kiểu, và lint trên code cuối. Chưa thử trên trình duyệt thật.
+- **Lỗi của host lộ ra:** pnpm luôn in `ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL` khi lệnh con thoát khác 0, và host hiểu nhầm là test không chạy được. Đã sửa, có test với đúng output đó.
+- **Bị ngắt rồi làm tiếp: được.** Máy 16 GB đang swap 14 GB, ổ đĩa còn dưới 600 MB nên job bị dừng giữa chừng; "làm tiếp" nối đúng phiên cũ. Bản giao giờ dặn engine chỉ chạy test liên quan.
+- **Lời hứa "sẽ báo khi xong" không đúng ở web và terminal:** SDK không cho tool nối tiếp phiên ở đó, và lỗi bị nuốt mất. Giờ chỉ DM hứa báo (`willReport`); phiên khác thì bot nói người dùng hỏi lại.
+- **Không fetch được remote** (ngoài mạng công ty): `prepare` dừng, và giờ nói luôn bản có sẵn trên máy là commit nào, ngày nào để owner chọn.
 
 ## 9. Đổi hướng (2026-12-21): người dùng nhắn DM cho bot để giao việc
 
@@ -139,4 +163,9 @@ server: `agent-sdk dev --port 3000` (đã có `npm run dev:agent`), bật bằng
 - `/start` (hoặc `/new`): host tăng số phiên của chat (`dm/epoch/<chat_id>`), token session thành `dm:<chat_id>:<phiên>`; không gọi model. Không tự reset theo ngày: owner chủ động mở phiên mới.
 - Tin tiến độ: khi lượt có bước thật (tool hoặc agent con), bot gửi một tin "Đang làm:" rồi **sửa tại chỗ** (`im +messages-edit`, tối đa mỗi 3s, tối đa 15 lần), dòng cuối "Xong sau Ns · N bước · token vào/cache/ra". Chuyện phiếm không có tin tiến độ. Agent con chỉ hiện ở mức "giao <tên>"; bước bên trong agent con chưa hiện.
 
-Chưa làm: đọc bù DM khi server tắt (event bus không giữ tin), ảnh/file trong DM, giới hạn repo `wellytalk-monorepo` cho `repo-agent` khi gọi từ DM.
+Làm thêm sau đó:
+
+- Ảnh và file trong DM (`42cf65b`).
+- Đọc bù (2026-12-25): khi khởi động và mỗi lần tiến trình nghe chạy lại, bot đọc các tin DM từ mốc `dm/last`, lùi tối đa 24 giờ, qua cùng luật owner và dedupe. Lần đầu chưa có mốc thì chỉ ghi mốc.
+- Trả lời vào một tin (2026-12-25): nội dung tin được trả lời đi kèm dưới dạng dữ liệu.
+- Giới hạn repo (2026-12-25): `onlyRepos` trong `repo-agents.json`, áp cho mọi cửa vào, không chỉ DM.

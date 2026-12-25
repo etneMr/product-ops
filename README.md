@@ -95,13 +95,27 @@ Mỗi subagent có thể chạy bằng model khác Cursor qua file `bot/subagent
 
 Khởi động lại dev server sau khi sửa config. Thử riêng bằng `npm run bench -- classify "Tìm log lỗi đăng nhập."`. Khi bật, Cursor vẫn chạy cửa ngõ và một lượt ngắn của agent để gọi `plan-model` rồi ghi route; phần suy nghĩ do model riêng làm. Provider lỗi (hết quota, chưa đăng nhập) thì lượt dừng ở bước đó với dòng `Lỗi <agent>:`.
 
+## DM bot: điều tra, tái hiện, sửa
+
+```bash
+npm run dm
+```
+
+Nhắn thẳng cho bot trong Lark. Bot chỉ nghe owner; tin group và tin của người khác bị bỏ qua. Bật lại server thì bot đọc bù tin lỡ, tối đa 24 giờ.
+
+1. **"Điều tra lỗi này"**: đọc code, log, ticket; không sửa gì.
+2. **"Tái hiện"** (có thể trả lời ngay vào tin báo cáo): AI chạy trong repo viết một test làm lộ lỗi. Host tự chạy lại test hai lần rồi mới báo đã tái hiện hay chưa.
+3. **"Sửa đi"**: sửa tiếp trong đúng job đó, chạy lại đúng test đó, commit trên nhánh riêng. Không push, không mở PR.
+
+Mặc định việc diễn ra ngay trong checkout của bạn trên nhánh mới, và chỉ khi checkout không còn thay đổi chưa commit. Muốn tách ra thì nói "làm trong worktree riêng". Repo được tái hiện và sửa nằm ở `onlyRepos` trong [`repo-agents.json`](repo-agents.json); repo khác chỉ được đánh giá.
+
 ## Lark relay
 
 Lark chỉ đẩy event tin nhắn (`im.message.receive_v1`) cho bot. Để không phải thêm bot vào nhóm, `bot/lib/relay-runner.ts` đọc các cuộc hội thoại đang theo dõi bằng user token: cứ 30 phút chạy `lark-cli im +chat-messages-list --as user --start <mốc> --page-all` cho từng cuộc, rồi so `message_id` với danh sách đã thấy trong `host.kv`. Mỗi cuộc có mốc thời gian riêng (`relay/cursor/<chat_id>`), đọc lùi 2 phút để không hụt tin ở ranh giới. Lần đầu chỉ ghi mốc, không gửi tin cũ.
 
 Mỗi user message mới hiện mở một session riêng. Message đi qua gateway, `classify` và room; khi route/gate cho phép, `output` gọi `relay-forward` để gửi private summary cho owner. `lark-relay` không còn trực tiếp tóm tắt hoặc gửi tin.
 
-Listener hiện chưa đọc reply trong Lark thread, chưa group nhiều message thành incident và chưa chạy investigation dài. Thread discovery/polling là capability được lên kế hoạch trong [`docs/plans/proactive-investigation.md`](docs/plans/proactive-investigation.md), không phải hành vi hiện tại.
+Listener cũng đọc reply trong thread và gom các tin cùng một lỗi thành incident. Phần điều tra, viết report và DM cho owner mô tả ở [HANDOVER.md](HANDOVER.md) §6c–§6e.
 
 - User đã `lark-cli auth login` phải ở trong các cuộc hội thoại đó và có scope `im:message.group_msg:get_as_user`. Bot không cần ở trong nhóm.
 - Eval trong playground không gửi tin thật: `relay-forward` trả `reason: eval`.

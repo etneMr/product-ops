@@ -32,6 +32,8 @@ Chi tiết lệnh, input mẫu, và cách đọc artifact: [docs/terminal.md](..
 | Chạy một agent | `npm run bench -- <agent> …` |
 | Chạy eval | `npm run eval -- [id…]` |
 | Đọc trace | `npm run trace -- <file.ndjson>` |
+| Chấm pipeline trên case của owner | `npm run candidate -- --chat oc_… --expect-file cases/candidate/expected.md` |
+| Xem AI đang làm trong repo | `npm run watch-job -- <jobId>` |
 | Gọi tool không qua model | `npx agent-sdk tool call <tool> --input '{…}' --json` |
 
 Agent bench hợp lệ: `classify`, `find-bug`, `check-bug`, `prd-digest`, `summarize-report`, `clarify`, `coding`, `judge`, `output`, `lark-relay`, `tuner`.
@@ -49,14 +51,7 @@ npm run trace -- .agent-serve/terminal/room.ndjson
 
 Tin thường đi `classify` → specialist → `judge` → `output`. Có dòng `hỏi:` hoặc `need-input` thì dừng trước `judge`/`output`.
 
-Lượt tiếp theo cần `sessionId` và `continuationToken` của JSON lượt trước:
-
-```bash
-npm run room -- --json --no-stream \
-  --session ses_xxx \
-  --continuation-token 'http:…' \
-  --message "…"
-```
+Nhiều lượt: truyền nhiều `--message` trong một lệnh. Server tạm mất khi lệnh kết thúc, nên muốn nối phiên qua nhiều lệnh thì bật server riêng và dùng `--url`, xem `docs/terminal.md` mục 4.2.
 
 ## Một agent
 

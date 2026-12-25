@@ -211,8 +211,8 @@ Retest hardening 2026-12-17: `npm run validate` pass (chỉ warning credential l
 ### Còn mở
 
 - Mốc tìm cho báo lỗi thật (có ảnh, log): chạy `npm run candidate` và xem `code` có tăng không.
-- Bản deploy: vẫn `unknown` cho tới khi có token GitLab hoặc quy ước tag `release-v*`.
-- `repo-agent.ts` vẫn gọi `git` trực tiếp (kể cả `fetch`); chuyển sang `runGit(..., {mode: "work"})` là việc riêng.
+- Bản deploy: từ 2026-12-25 suy từ tag `release-vX.Y.Z` mới nhất trước lúc báo lỗi (`latestRelease` trong `history.ts`), ghi rõ là suy từ tag trên máy. Biết chắc thì vẫn cần GitLab API (bước 5).
+- `repo-agent.ts` đã chuyển sang `runGit` (Phase 7, bước 1).
 
 ## 9. Đóng Phase 6 (2026-12-21)
 
@@ -220,6 +220,6 @@ Commit `a900f79` (source trace) và `155e4d0` (candidate gắn đáp án theo me
 
 Chưa chạy `npm run candidate` để lấy điểm `code`: owner sẽ chấm khi có thêm case. Chuyển sang sau:
 
-- Bản deploy (`in_deploy_ref` vẫn `unknown`): cần token GitLab hoặc quy ước tag.
+- Bản deploy: đã có theo quy ước tag (2026-12-25); GitLab API vẫn chờ token.
 - `repo-agent.ts` chuyển sang `runGit(..., {mode: "work"})`: thành bước 1 của [phase-7-prep.md](phase-7-prep.md).
 - Pipeline không có nhánh **reproduce**. Case `om_local_assign_blank` cho thấy owner chứng minh giả thuyết bằng cách tái hiện thật, nên Phase 7 đưa bước này vào.

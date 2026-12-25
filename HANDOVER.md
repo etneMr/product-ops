@@ -1,14 +1,14 @@
 # HANDOVER — product-ops
 
-> Cập nhật: 2026-12-13 19:25 +07  
+> Cập nhật: 2026-12-25  
 > Repository: `product-ops`  
-> Trạng thái: local single-user PoC, Phase 0 đã chạy lại baseline trên working tree chưa commit
+> Trạng thái: local single-user PoC, Phase 0–7 đã có code. Phần chờ owner nằm ở §8
 
 ## 1. Kết luận ngắn
 
 `product-ops` là một Developer Multi-Agent PoC chạy được trên `@grok/agent-sdk`. Reactive room, Lark polling, Meegle read-only, PRD index, project registry, tra source theo đường dẫn (`trace-repo`), coding agent, trace/usage và eval suite đã có.
 
-Proactive investigation chưa hoàn thành. Listener hiện chỉ lấy message mới trong chat và mở một session cho từng message. Hệ thống chưa đọc thread replies, chưa aggregate message thành incident, chưa có durable investigation state và chưa có Grafana connection.
+Hai cửa vào chạy được: nghe group Lark (gom thread thành incident, điều tra read-only, DM report cho owner) và DM thẳng cho bot (`npm run dm`). Từ DM, owner bảo "tái hiện" rồi "sửa" trong repo, chỉ commit cục bộ (§6f). Các mục §3–§6e ghi lại thời điểm từng phase, đọc kèm ngày.
 
 Mục tiêu đã chốt là pipeline cá nhân:
 
@@ -360,6 +360,20 @@ Luồng (`bot/lib/report/`): incident `reported` → `draft.ts` (1 lượt haiku
 - Ưu tiên gửi chỉ theo P0 và độ mới, chưa theo confidence triage; crash giữa lúc gửi và `finishDelivery` để lại claim nên không gửi lại (chọn mất tin thay vì gửi trùng); claim gate chỉ kiểm provenance, ý nghĩa dựa vào judge; `relay-forward` vẫn chưa dùng `claimDelivery`; đối chiếu evidence có liên quan (ticket CLOSED được nhắc tới) vẫn chưa làm.
 - Nhóm Group test chưa gán project; cần quan sát chất lượng chọn project của nhóm Tech Support.
 
+## 6f. Phase 5–7: đánh giá pipeline, truy vết code, tái hiện và sửa — code xong 2026-12-25
+
+| Phase | Có gì | Tài liệu |
+| --- | --- | --- |
+| 5 | `npm run candidate`: chạy pipeline thật trên case của owner rồi chấm; `--repeat` tách nhiễu | [phase-5-prep.md](docs/plans/phase-5-prep.md) |
+| 6 | Truy vết code tất định: ghim ref, grep, blame, chuỗi route tới RPC, tag release | [phase-6-source-trace.md](docs/plans/phase-6-source-trace.md) |
+| 7 | DM bot; `repo-agent` tái hiện bằng test, sửa tiếp trong cùng job | [phase-7-prep.md](docs/plans/phase-7-prep.md) |
+
+- **Tái hiện:** AI trong repo chỉ viết test. Host tự chạy lại hai lần và mới là bên kết luận (`bot/lib/repro.ts`). "Không tái hiện được ở đây" là kết quả hợp lệ.
+- **Sửa:** chỉ khi owner ra lệnh, và chỉ trong `wellytalk-monorepo` (`onlyRepos` trong `repo-agents.json`). Sau khi sửa, host chạy lại đúng test đó và kiểm rằng test không bị sửa.
+- **Không push, không PR, không deploy, không trả lời group.**
+- **Tin DM lỡ:** bật lại server thì bot đọc bù tối đa 24 giờ.
+- **Gửi riêng cho owner:** `relay-forward` giữ chỗ trước khi gửi (`bot/lib/relay-claim.ts`), nên hai lượt cùng một tin không gửi hai lần.
+
 ## 7. Việc còn mở trước Phase 2
 
 Không chặn Phase 0, nhưng cần trước khi chạy Lark detection thật:
@@ -374,8 +388,11 @@ Không chặn Phase 0, nhưng cần trước khi chạy Lark detection thật:
 ## 8. Giới hạn đã biết
 
 - Không có 24/7 guarantee; máy Mac tắt thì pipeline dừng.
-- Không có Grafana investigation.
-- Không có durable incident queue/checkpoint.
+- Grafana và GitLab chỉ tới được từ mạng công ty hoặc VPN. Không tới được thì nhánh log báo lỗi và `repo-agent` dừng ở bước fetch; muốn làm tiếp thì nêu commit có sẵn trên máy (`main@<sha>`).
+- Prod đang chạy commit nào chỉ suy từ tag trên máy. Biết chắc thì cần token GitLab chỉ đọc (owner cấp).
+- Lỗi chỉ lộ ra với backend thật thì không tái hiện được ở đây. E2e trên UAT cần owner cấp môi trường và tài khoản test.
+- Nhóm external (Tech Support): owner chưa quyết việc đưa nội dung và ảnh của khách vào report.
+- Bot DM, `eval`, `candidate` và việc trong repo dùng chung hạn mức 5 giờ của gói Claude. Chạy cả bộ eval hay candidate nhiều lần có thể làm bot DM ngừng trả lời tới giờ mở lại.
 - Không có approved Project/Global Memory.
 - Tin gửi thêm khi lượt Claude đang chạy được xếp thành lượt kế tiếp, không chen vào lượt đang chạy như runner Cursor.
 - Không có automatic push, PR, deploy hoặc Meegle write.

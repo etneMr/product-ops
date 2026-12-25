@@ -122,7 +122,7 @@ Chưa đạt: case 1 chưa kết luận "đúng thiết kế" ổn định; case
 
 ## 11. Đóng Phase 5 (2026-12-17)
 
-Đóng theo quyết định của owner dù điểm candidate chưa ổn định (§10). Chuyển sang giai đoạn sau, **chưa làm**:
+Đóng theo quyết định của owner dù điểm candidate chưa ổn định (§10). Chuyển sang giai đoạn sau; cả bốn việc đã làm ở Phase 6 và Phase 7 (2026-12-25):
 
 - Hàng rào và luồng sửa code theo lệnh DM (§3) và Phase 6 ([phase-6-source-trace.md](phase-6-source-trace.md)).
 - PRD/Meegle theo triệu chứng trong CLI candidate.

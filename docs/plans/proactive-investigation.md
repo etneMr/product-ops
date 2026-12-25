@@ -1,6 +1,6 @@
 # Kế hoạch Proactive Investigation
 
-> Trạng thái: mới là kế hoạch; chỉ bắt đầu implementation sau khi Phase 0 trong `HANDOVER.md` đạt quality gate.  
+> Trạng thái (2026-12-25): đã có code cho mọi phase. Hiện trạng ở [HANDOVER.md](../../HANDOVER.md) §6b–§6f, số phase từ 5 trở đi theo các file `phase-N-*.md`. Còn lại là phần đo bằng sử dụng thật ở §10.  
 > Người dùng: một Developer, runtime local trên máy Mac cá nhân.  
 > Kênh nhận kết quả: private Lark message gửi tới owner.
 
@@ -314,6 +314,8 @@ Exit gate:
 - Unsupported production claim trong accepted report: 0.
 - Owner xác nhận report giúp giảm thời gian điều tra thực tế.
 
+Trạng thái (2026-12-25): owner đóng phase này sớm (`phase-5-prep.md` §11). Các ngưỡng trên **chưa đo đủ**: chưa có 1–2 tuần chạy liên tục hay 30 incident được owner chấm. Đây là việc của thời gian và của owner, không phải của code.
+
 ## 11. Phase 6 — Human-approved actions
 
 Mở action theo từng mức rủi ro:
@@ -324,6 +326,8 @@ Mở action theo từng mức rủi ro:
 4. Chuyển sang coding workflow hiện có sau explicit approval.
 
 Autonomous code change, push, PR, deploy và production write vẫn ngoài scope.
+
+Trạng thái (2026-12-25): mục 4 đã làm (`phase-7-prep.md`). Mục 2 và 3 không làm: owner đã chốt bot không trả lời trong group.
 
 ## 12. Chiến lược test
 
