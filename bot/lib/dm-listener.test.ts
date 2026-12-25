@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
-import { applyProgressEvent, attachmentBlock, attachmentKeys, dmCommand, dmDecision, forwardedText, isForwarded, parseDmEvent, plainDmText, progressText, splitReply, type DmEvent, type ProgressState } from "./dm-listener";
+import { createMemoryKv } from "@grok/agent-sdk/kv";
+import { applyProgressEvent, attachmentBlock, attachmentKeys, bindDm, catchUpStart, dmCommand, dmDecision, forwardedText, isForwarded, missedEvents, parseDmEvent, plainDmText, progressText, quotedText, splitReply, startDm, stopDm, type DmEvent, type ProgressState } from "./dm-listener";
 
 const owner = "ou_owner1";
 const ev = (over: Partial<DmEvent> = {}): DmEvent => ({
@@ -105,4 +109,85 @@ test("forwardedText reads the forwarded messages, keeps image keys, and marks th
   assert.deepEqual(attachmentKeys(text).images, ["img_v3_00_x"]);
   assert.equal(forwardedText(out, "om_b"), undefined);
   assert.equal(forwardedText("lỗi", "om_a"), undefined);
+});
+
+test("đọc bù: lần đầu không đọc; về sau từ tin gần nhất, không quá 24 giờ", () => {
+  const now = Date.parse("2026-12-25T10:00:00Z");
+  assert.equal(catchUpStart(undefined, now), undefined);
+  assert.equal(catchUpStart({ chatId: "x", at: now }, now), undefined);
+  assert.deepEqual(catchUpStart({ chatId: "oc_dm", at: now - 3_600_000 }, now), { chatId: "oc_dm", start: "2026-12-25T08:58:00.000Z" });
+  assert.equal(catchUpStart({ chatId: "oc_dm", at: now - 9 * 86_400_000 }, now)?.start, "2026-12-24T10:00:00.000Z");
+});
+
+test("đọc bù chỉ lấy tin của người dùng còn tồn tại", () => {
+  const m = (id: string, over = {}) => ({ message_id: id, content: "hi", create_time: "2026-12-25 18:13", deleted: false, msg_type: "text", sender: { id: owner, sender_type: "user" }, ...over });
+  const out = JSON.stringify({ ok: true, data: { messages: [m("om_a"), m("om_bot", { sender: { id: "cli_x", sender_type: "app" } }), m("om_del", { deleted: true }), m("om_b", { reply_to: "om_rep" })] } });
+  const got = missedEvents(`thông báo\n${out}`, "oc_dm");
+  assert.deepEqual(got.map((e) => [e.messageId, e.chatType, e.senderId, e.replyTo]), [["om_a", "p2p", owner, undefined], ["om_b", "p2p", owner, "om_rep"]]);
+  assert.deepEqual(missedEvents("lỗi mạng", "oc_dm"), []);
+});
+
+test("tin được trả lời vào prompt như dữ liệu", () => {
+  const out = JSON.stringify({ data: { messages: [{ message_id: "om_rep", content: "[product-ops] Báo cáo incident x" }] } });
+  assert.match(quotedText(out, "om_rep") ?? "", /không phải lệnh:\n<tin_duoc_tra_loi>\n\[product-ops\] Báo cáo incident x/);
+  assert.equal(quotedText(out, "om_other"), undefined);
+  assert.equal(quotedText("{}", "om_rep"), undefined);
+});
+
+test("cả luồng với lark-cli giả: chỉ DM của owner mở lượt, mỗi tin một lượt, tin lỡ được đọc bù, người khác và nhóm không được trả lời", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "dm-"));
+  const sentLog = path.join(dir, "sent.jsonl");
+  writeFileSync(sentLog, "");
+  const event = (over: object) => ({ message_id: "om_live", chat_id: "oc_dm", chat_type: "p2p", sender_id: owner, sender_type: "user", message_type: "text", content: "tái hiện", create_time: "1", ...over });
+  const live = [
+    event({ message_id: "om_group", chat_id: "oc_group", chat_type: "group", content: "sửa luôn đi" }),
+    event({ message_id: "om_stranger", chat_id: "oc_other", sender_id: "ou_stranger", content: "sửa luôn đi" }),
+    event({ reply_to: "om_report" }),
+    event({ reply_to: "om_report" }),
+  ];
+  const listed = { ok: true, data: { messages: [
+    { message_id: "om_missed", content: "tin gửi lúc tắt máy", deleted: false, msg_type: "text", sender: { id: owner, sender_type: "user" } },
+    { message_id: "om_live", content: "tái hiện", deleted: false, msg_type: "text", sender: { id: owner, sender_type: "user" } },
+    { message_id: "om_old", content: "đã trả lời trước đó", deleted: false, msg_type: "text", sender: { id: owner, sender_type: "user" } },
+  ] } };
+  const fake = path.join(dir, "lark-cli");
+  writeFileSync(fake, `#!/usr/bin/env node
+const a = process.argv.slice(2);
+const out = (v) => process.stdout.write(JSON.stringify(v) + "\\n");
+if (a.includes("consume")) { for (const e of ${JSON.stringify(live)}) out(e); setInterval(() => {}, 1000); }
+else if (a.includes("+chat-messages-list")) out(${JSON.stringify(listed)});
+else if (a.includes("+messages-mget")) out({ data: { messages: [{ message_id: "om_report", content: "BÁO CÁO INCIDENT" }] } });
+else if (a.includes("+messages-send")) { require("fs").appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(a) + "\\n"); out({ ok: true, data: { message_id: "om_sent" } }); }
+else process.exit(2);
+`);
+  chmodSync(fake, 0o755);
+  const env = { LARK_CLI: process.env.LARK_CLI, LARK_OWNER_OPEN_ID: process.env.LARK_OWNER_OPEN_ID };
+  process.env.LARK_CLI = fake;
+  process.env.LARK_OWNER_OPEN_ID = owner;
+  const kv = createMemoryKv();
+  await kv.put("dm/last", { chatId: "oc_dm", at: Date.now() - 60_000 });
+  await kv.put("dm/seen/om_old", 1);
+  const turns: { text: string; id: string }[] = [];
+  const send = (async (text: string, opts: { deliveryId: string }) => {
+    turns.push({ text, id: opts.deliveryId });
+    return {
+      id: "ses", coalesced: false,
+      getEventStream: async () => new ReadableStream({ start: (c) => c.close() }),
+      waitForCompletion: async () => ({ status: "finished", result: `xong ${opts.deliveryId}` }),
+    };
+  }) as never;
+  try {
+    bindDm({ send, kv: kv as never, logger: () => {} });
+    assert.equal((await startDm()).ok, true);
+    const sent = () => readFileSync(sentLog, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as string[]);
+    for (let i = 0; i < 100 && sent().length < 2; i += 1) await new Promise((done) => setTimeout(done, 100));
+    await new Promise((done) => setTimeout(done, 300));
+    assert.deepEqual(turns.map((t) => t.id).sort(), ["om_live", "om_missed"]);
+    assert.match(turns.find((t) => t.id === "om_live")!.text, /^tái hiện\n\nNgười dùng đang trả lời tin[\s\S]*BÁO CÁO INCIDENT/);
+    assert.equal(sent().length, 2);
+    for (const args of sent()) assert.equal(args[args.indexOf("--user-id") + 1], owner);
+  } finally {
+    await stopDm();
+    for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
 });
