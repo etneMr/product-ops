@@ -38,6 +38,8 @@ const WANTS: [RegExp, string[]][] = [
   [/\bbe\b|\bfe\b|backend|frontend|source|code|repo|mono/, ["source"]],
   [/log|grafana|loki|sentry/, ["log", "grafana"]],
   [/anh|image|screenshot|video|record|ghi hinh/, ["image"]],
+  // Chỉ chạy khi owner bảo tái hiện trong DM, nên lượt điều tra tự động luôn thiếu nhánh này.
+  [/reproduce|tai hien/, ["reproduce"]],
 ];
 
 /** Pure. Which evidence branches the owner's `Cách tìm` implies and the run did not get. */
@@ -114,6 +116,22 @@ export async function compare(expected: Conclusion, actual: ActualResult, deps: 
     missingBranches: missingBranches(expected.how, actual.evidence),
     deviation: j.deviation,
   };
+}
+
+export type NoisyField = { id: string; field: string; marks: Mark[] };
+
+/** Pure. Điểm nào đổi giữa các lần chạy của cùng một case: đổi điểm ở đó là nhiễu của model, chưa phải tiến bộ hay thụt lùi. */
+export function noisyFields(rows: readonly { id: string; cmp: Pick<Comparison, "marks"> }[]): NoisyField[] {
+  const seen = new Map<string, NoisyField>();
+  for (const { id, cmp } of rows) {
+    for (const [field, mark] of Object.entries(cmp.marks)) {
+      const key = `${id} ${field}`;
+      const entry = seen.get(key) ?? { id, field, marks: [] };
+      entry.marks.push(mark);
+      seen.set(key, entry);
+    }
+  }
+  return [...seen.values()].filter((e) => new Set(e.marks).size > 1);
 }
 
 export type Aggregate = { cases: number; byField: Record<string, { graded: number; right: number; partial: number; wrong: number }>; missingBranches: Record<string, number> };

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { LarkRawMessage } from "../lark-normalize";
 import type { Branch } from "../investigate/branch";
-import { aggregate, comparePrd, compareRepo, missingBranches } from "./compare";
+import { aggregate, comparePrd, compareRepo, missingBranches, noisyFields } from "./compare";
 import { assertBlind, bindExpectations, extractCases, parseConclusion } from "./parse";
 import { runBlind } from "./run";
 
@@ -105,4 +105,11 @@ test("bindExpectations binds `## om_xxx` blocks by id, falls back to position fo
   assert.equal(local[0]!.forward.content, "text disappears\nwhen switching");
   assert.equal(local[0]!.expected.conclusion, "mất nháp");
   assert.throws(() => bindExpectations("## om_local_x\nKết luận: y\n", msgs), /Tin gốc/);
+});
+
+test("missingBranches ghi nhánh reproduce khi owner đã tái hiện; noisyFields chỉ nêu điểm đổi giữa các lần chạy", () => {
+  assert.deepEqual(missingBranches("Kiểm tra source BE → Chạy reproduce thật để chứng minh giả thuyết", [{ id: "e", type: "source", status: "success", source: "", excerpt: "", provenance: "" }]), ["reproduce"]);
+  assert.deepEqual(missingBranches("Tái hiện trên máy", []), ["reproduce"]);
+  const marks = (cause: 0 | 1 | 2) => ({ marks: { type: 2 as const, repo: 2 as const, prd: null, cause, code: null, action: 1 as const } });
+  assert.deepEqual(noisyFields([{ id: "a", cmp: marks(1) }, { id: "a", cmp: marks(2) }, { id: "b", cmp: marks(0) }, { id: "b", cmp: marks(0) }]), [{ id: "a", field: "cause", marks: [1, 2] }]);
 });

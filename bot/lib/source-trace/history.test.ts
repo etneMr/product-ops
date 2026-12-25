@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { inDeploy, parseCommits, traceRegion, verifyCommits } from "./history";
+import { formatHistory, inDeploy, latestRelease, parseCommits, traceRegion, verifyCommits } from "./history";
 
 const base = { GIT_AUTHOR_NAME: "Dev A", GIT_AUTHOR_EMAIL: "a@example.com", GIT_COMMITTER_NAME: "Dev A", GIT_COMMITTER_EMAIL: "a@example.com" };
 function commit(repo: string, msg: string, date: string): string {
@@ -52,6 +52,22 @@ test("inDeploy: yes/no/unknown theo deployRef", async () => {
   assert.equal(await inDeploy(repo, c3, "release-v1"), "no");
   assert.equal(await inDeploy(repo, c3, undefined), "unknown");
   assert.equal(await inDeploy(repo, c3, "ref-khong-co"), "unknown");
+});
+
+test("bản phát hành: tag mới nhất trước lúc báo, bỏ tag lạ; kết quả ghi rõ là suy từ tag", async () => {
+  const { repo, c1, c3 } = fixture();
+  const tag = (name: string, sha: string, date: string) => execFileSync("git", ["-C", repo, "tag", "-a", "-m", name, name, sha], { env: { ...process.env, ...base, GIT_COMMITTER_DATE: date } });
+  assert.equal(await latestRelease(repo), undefined);
+  tag("release-v1.0.0", c1, "2026-10-02T00:00:00Z");
+  tag("release-v1.1.0", c3, "2026-12-11T00:00:00Z");
+  tag("release-v1.4-ai-ops-app", c1, "2026-12-20T00:00:00Z");
+  assert.equal((await latestRelease(repo))?.name, "release-v1.1.0");
+  assert.equal((await latestRelease(repo, new Date("2026-12-10T12:00:00Z")))?.name, "release-v1.0.0");
+  const early = await traceRegion(repo, { file: "close.go", line: 7, reportedAt: new Date("2026-12-10T12:00:00Z") });
+  assert.deepEqual([early.lastChangedBy?.sha, early.inDeployRef, early.release?.name], [c3, "no", "release-v1.0.0"]);
+  const late = await traceRegion(repo, { file: "close.go", line: 7 });
+  assert.equal(late.inDeployRef, "yes");
+  assert.match(formatHistory(late), /đã vào bản deploy: yes \(so với release-v1\.1\.0, 2026-12-11; suy từ tag trên máy, chưa chứng minh/);
 });
 
 test("parseCommits: bỏ dòng hỏng", () => {

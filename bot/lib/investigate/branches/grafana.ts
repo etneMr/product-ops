@@ -1,7 +1,7 @@
 import type { Branch, Finding } from "../branch";
 import { BranchUnavailable } from "../branch";
 import type { IncomingMessage, EvidenceItem } from "../../contracts";
-import { formatRow, GRAFANA_CONNECTION, GRAFANA_SERVICES, KEY_EVENT, lookupLogs, type LogRow, type LookupDeps } from "../grafana";
+import { formatRow, GRAFANA_CONNECTION, GRAFANA_SERVICES, KEY_EVENT, lookupLogs, type LogLookup, type LogRow, type LookupDeps } from "../grafana";
 import { isLimitError, newBudget } from "../grafana-guard";
 import { identifiers, isSpecificId, reportedCid, reportedTimes, snowflakeTime } from "../grafana-query";
 import type { LogQuery } from "../pick-log-query";
@@ -71,6 +71,16 @@ function fit(rows: readonly LogRow[], room: number): string[] {
   return [...(omitted ? [`${omitted} dòng ít quan trọng hơn không đưa vào đây.`] : []), ...kept.sort((a, b) => a.at.localeCompare(b.at)).map((k) => k.line)];
 }
 
+/**
+ * Chat ids that the lines of the named ids point to. People often paste the visitor id as the "conversation id"; the
+ * lifecycle events (created, assigned, closed) are logged under `conv_id` only, so those lines need a second search.
+ */
+export function linkedConversations(rows: readonly LogRow[], searched: readonly string[]): string[] {
+  if (rows.some((r) => KEY_EVENT.test(r.text))) return [];
+  const ids = rows.flatMap((r) => [...r.text.matchAll(/\bconv(?:ersation)?_id\\?["']?\s*[=:]\s*\\?["']?(\d{16,20})\b/g)].map((m) => m[1]!));
+  return [...new Set(ids)].filter((id) => !searched.includes(id)).slice(0, 2);
+}
+
 /** Live production log lines for the ids named in the thread. Read-only; lines are redacted before they become evidence. */
 export function grafanaBranch(mcp: McpReader, { pickRepos, pickQuery, ...lookup }: GrafanaBranchDeps = {}): Branch {
   const provenance = "Grafana Loki (production), read-only, PII redacted";
@@ -133,9 +143,29 @@ export function grafanaBranch(mcp: McpReader, { pickRepos, pickQuery, ...lookup 
       const typed = eventTime(live);
       const at = typed ?? (ids.some((id) => snowflakeTime(id)) ? undefined : live.at(-1)?.createdAt);
       // Dated by the id itself: the reported event can be well after creation, so read the whole span.
-      const found = await lookupLogs(mcp, { service, find: ids, at, ...(at ? {} : { minutes: AFTER_CREATION }) }, { ...lookup, signal });
+      const budget = newBudget(); // one budget for the ids and for the chats they lead to
+      const span = { at, ...(at ? {} : { minutes: AFTER_CREATION }) };
+      const found = await lookupLogs(mcp, { service, find: ids, ...span }, { ...lookup, signal, budget, enough: (rows) => linkedConversations(rows, ids).length > 0 });
+      const chats = budget.search > 0 ? linkedConversations(found.rows, found.searched) : [];
+      const hop: string[] = [];
+      if (chats.length > 0) {
+        try {
+          const more: LogLookup = await lookupLogs(mcp, { service, find: chats, ...span }, { ...lookup, signal, budget });
+          hop.push(`Log của ${found.searched.join(", ")} trỏ tới conv_id ${chats.join(", ")}: đã tra tiếp conv_id đó.`);
+          const seen = new Set(found.rows.map(formatRow));
+          found.rows.push(...more.rows.filter((r) => !seen.has(formatRow(r))));
+          found.read.push(...more.read);
+          found.searched.push(...more.searched);
+          found.gaps.push(...more.gaps);
+          found.dropped += more.dropped;
+        } catch (error) {
+          signal.throwIfAborted();
+          hop.push(`Chưa đọc được conv_id ${chats.join(", ")}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
       const scope = `${found.window.from}..${found.window.to} (${found.window.basis})`;
       const unread = [
+        ...hop,
         ...(found.dropped ? [`${found.dropped} dòng bị bỏ do trần.`] : []),
         ...found.gaps.map((g) => `Chưa đọc: ${g}`),
         ...(found.note ? [found.note] : []),

@@ -5,6 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { agentSpec, claudeOnly, GATEWAY, loadClaudeRuntime, type ClaudeRuntime, type RoleSpec } from "./claude-models";
+import { isClaudeLimit } from "./claude-limit";
 import { ClaudeMcpHost, type HostTool } from "./claude-mcp-host";
 import { ClaudeStream, mcpToolName, type ClaudeEvent, type ClaudeUsage, type RunnerUpdate } from "./claude-stream";
 
@@ -168,7 +169,7 @@ export class ClaudeRunner {
 
 /** Lỗi luôn nói rõ là của Claude, để không nhầm với hạn mức Cursor. */
 function failed(detail: string): TurnOutcome {
-  if (/(usage|session|weekly|opus|sonnet|5-hour|hour) limit|out of (extra )?usage/i.test(detail)) {
+  if (isClaudeLimit(detail)) {
     return { status: "error", errorCode: "claude_limit", errorMessage: `Gói Claude hết hạn mức: ${detail}` };
   }
   if (/\/login|authenticat|invalid api key|oauth/i.test(detail)) {

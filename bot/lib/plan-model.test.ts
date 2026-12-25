@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { loadPlanModel, planModelFile, requestPlanModel } from "./plan-model";
+import { loadPlanModel, planModelFile, requestPlanModel, runCli } from "./plan-model";
 
 const CLASSIFIED = "route: need-input\ntitle: Lỗi đăng nhập\nask: Tìm lỗi\nknown: không\nmissing: Log";
 
@@ -114,7 +114,18 @@ process.stdout.write(fs.readFileSync(${JSON.stringify(reply)}, "utf8"));
   assert.ok(call.args.includes("--no-session-persistence"));
 
   writeFileSync(reply, JSON.stringify({ type: "result", is_error: true, result: "Usage limit reached" }));
-  await assert.rejects(requestPlanModel("classify", config, "x"), /claude báo lỗi: Usage limit reached/);
+  await assert.rejects(requestPlanModel("classify", config, "x"), /^ClaudeLimitError: Gói Claude hết hạn mức: Usage limit reached/);
+  writeFileSync(reply, JSON.stringify({ type: "result", is_error: true, result: "Overloaded" }));
+  await assert.rejects(requestPlanModel("classify", config, "x"), /claude báo lỗi: Overloaded/);
   writeFileSync(reply, "not json");
   await assert.rejects(requestPlanModel("classify", config, "x"), /không trả JSON/);
+});
+
+test("claude thoát mã 1 vì hết hạn mức: báo đúng câu của CLI, không đổ cả JSON ra", async () => {
+  const run = (result: string) => runCli({
+    command: process.execPath, args: ["-e", `console.log(${JSON.stringify(JSON.stringify({ usage: {}, is_error: true, result }))}); process.exit(1)`],
+    input: "", cwd: tmpdir(), env: process.env, timeoutMs: 10_000,
+  });
+  await assert.rejects(run("You've hit your 5-hour limit · resets 8:40pm"), /^ClaudeLimitError: Gói Claude hết hạn mức: You've hit your 5-hour limit/);
+  await assert.rejects(run("Overloaded"), /thoát mã 1: Overloaded\.$/);
 });
