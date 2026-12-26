@@ -1,6 +1,6 @@
 # Kế hoạch Proactive Investigation
 
-> Trạng thái (2026-12-25): đã có code cho mọi phase. Hiện trạng ở [HANDOVER.md](../../HANDOVER.md) §6b–§6f, số phase từ 5 trở đi theo các file `phase-N-*.md`. Còn lại là phần đo bằng sử dụng thật ở §10.  
+> Trạng thái (2026-12-26): **phát triển đã xong**, owner chốt. Hiện trạng ở [HANDOVER.md](../../HANDOVER.md) §6b–§6f, số phase từ 5 trở đi theo các file `phase-N-*.md`. Tiếp theo là tối ưu (HANDOVER §7b) và phần đo bằng sử dụng thật ở §10.  
 > Người dùng: một Developer, runtime local trên máy Mac cá nhân.  
 > Kênh nhận kết quả: private Lark message gửi tới owner.
 

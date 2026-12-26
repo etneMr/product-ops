@@ -1,8 +1,8 @@
 # HANDOVER — product-ops
 
-> Cập nhật: 2026-12-25  
+> Cập nhật: 2026-12-26  
 > Repository: `product-ops`  
-> Trạng thái: local single-user PoC, Phase 0–7 đã có code. Phần chờ owner nằm ở §8
+> Trạng thái: **phát triển đã xong** (owner chốt 2026-12-26), Phase 0–7. Local single-user PoC. Bước tiếp theo là tối ưu, bắt đầu từ §7b
 
 ## 1. Kết luận ngắn
 
@@ -242,7 +242,7 @@ Xác minh 2026-12-15: `npm run check` pass, `npm test` 41/41, `agent-sdk validat
 
 Chưa làm, thuộc Phase 2: gọi `ingest`/`openIncident` từ `relay-runner.ts`, gọi `listResumable` khi khởi động, dùng `claimDelivery` trong `relay-forward`.
 
-## 6c. Phase 2: Lark thread ingestion, detection và aggregation — code xong 2026-12-15, chưa chạy với Lark thật
+## 6c. Phase 2: Lark thread ingestion, detection và aggregation — code xong 2026-12-15, đã chạy với Lark thật cùng ngày (§6e)
 
 Bật bằng `LARK_INCIDENT_PIPELINE=1` (mặc định tắt; khi tắt listener chạy y như cũ, mỗi tin một phiên).
 
@@ -306,7 +306,7 @@ Chưa làm:
 - Xác minh cuối: `npm run check` pass, `npm test` 133/133, `agent-sdk validate` pass, eval Claude 28/28 (1 lượt, sau khi gỡ GitNexus). Commit đóng: xem `git log` nhánh `phase-0-baseline`.
 - Đo trên dữ liệu thật: triage 1 lượt haiku mỗi batch (~5 giây, ~0,0004 USD), coordinator 0 lượt model, 0,3–0,8 giây.
 
-**Mang sang Phase 4/5 (chưa làm):** coordinator chưa đối chiếu evidence có liên quan hay không (ví dụ ticket CLOSED được thread nhắc tới); nhánh `source` chưa tạo được evidence khi thread không có stack/đường dẫn; nhánh `prd` ánh xạ theo keyword, chưa theo project; chất lượng mới thấy trên 2 batch thật nên cần shadow mode; data policy (§7 mục 6) vẫn mở; `relay-forward` chưa dùng `claimDelivery`; chưa có đường gửi report cho owner.
+**Mang sang Phase 4/5 (chưa làm):** coordinator chưa đối chiếu evidence có liên quan hay không (ví dụ ticket CLOSED được thread nhắc tới); nhánh `source` chưa tạo được evidence khi thread không có stack/đường dẫn; nhánh `prd` ánh xạ theo keyword, chưa theo project; chất lượng mới thấy trên 2 batch thật nên cần shadow mode; data policy đã chốt ở Phase 5 (phase-5-prep §1); `relay-forward` chưa dùng `claimDelivery`; chưa có đường gửi report cho owner.
 
 
 Owner đã chốt: coordinator là code host, timeout 120s/nhánh retry 1, nhánh log chỉ đọc log trong thread.
@@ -356,7 +356,7 @@ Luồng (`bot/lib/report/`): incident `reported` → `draft.ts` (1 lượt haiku
 **Mang sang Phase 5 / sau:**
 - Pipeline **chưa đọc code hay log để tìm nguyên nhân**: nhánh `source` chỉ chạy khi thread có stack frame hoặc `file:dòng`, nhánh `log` chỉ đọc log dán trong thread. Nhiều thread chỉ có ảnh và lời CS báo bug nên hai nhánh này thường `missing`. "Vùng code liên quan" và "Giả thuyết" là haiku suy từ evidence, chưa được xác minh bằng code.
 - Chưa đọc **ảnh** trong thread (tool `read-image`, subagent `bug-image` có sẵn nhưng chưa nối); chưa tra code theo triệu chứng; chưa có connector log (Grafana/Loki).
-- Nhóm **external** (Tech Support): chưa có quyết định cho phép đưa nội dung thread và ảnh vào report. Data policy §7.6 vẫn mở.
+- Nhóm **external** (Tech Support): owner đã chốt chạy như mọi nhóm khác, chỉ DM owner ([phase-5-prep.md §1](docs/plans/phase-5-prep.md)).
 - Ưu tiên gửi chỉ theo P0 và độ mới, chưa theo confidence triage; crash giữa lúc gửi và `finishDelivery` để lại claim nên không gửi lại (chọn mất tin thay vì gửi trùng); claim gate chỉ kiểm provenance, ý nghĩa dựa vào judge; `relay-forward` vẫn chưa dùng `claimDelivery`; đối chiếu evidence có liên quan (ticket CLOSED được nhắc tới) vẫn chưa làm.
 - Nhóm Group test chưa gán project; cần quan sát chất lượng chọn project của nhóm Tech Support.
 
@@ -372,18 +372,34 @@ Luồng (`bot/lib/report/`): incident `reported` → `draft.ts` (1 lượt haiku
 - **Sửa:** chỉ khi owner ra lệnh, và chỉ trong `wellytalk-monorepo` (`onlyRepos` trong `repo-agents.json`). Sau khi sửa, host chạy lại đúng test đó và kiểm rằng test không bị sửa.
 - **Không push, không PR, không deploy, không trả lời group.**
 - **Tin DM lỡ:** bật lại server thì bot đọc bù tối đa 24 giờ.
+- **Listener và candidate cùng một luồng (2026-12-26):** listener giờ cũng chọn project từ bằng chứng (`resolve-project.ts`), theo đúng danh sách project của nhóm. Trước đó chỉ candidate có bước này, nên điểm candidate không nói đúng về luồng thật.
+- **Soi dữ liệu người báo đưa (2026-12-26):** `link-shape.ts` tả hình dạng link trong thread (thiếu dấu `?`, chữ dán thừa, tham số trống) mà không lộ phần có thể là khóa. Trước đó link bị rút còn tên miền nên báo cáo không thể thấy link hỏng. Mã site trong link widget cũng thành id để tra log.
 - **Gửi riêng cho owner:** `relay-forward` giữ chỗ trước khi gửi (`bot/lib/relay-claim.ts`), nên hai lượt cùng một tin không gửi hai lần.
 
-## 7. Việc còn mở trước Phase 2
+## 7. Nghe group: cách bật và việc còn mở
 
-Không chặn Phase 0, nhưng cần trước khi chạy Lark detection thật:
+```bash
+INCIDENT_INVESTIGATE=1 REPORT_DELIVER=1 npm run listen -- --chat <chat_id>[,<chat_id>] --state .agent-serve/listen/kv.json
+```
 
-1. Danh sách Lark group được phép theo dõi.
-2. 10–30 message/thread mẫu đã redacted, gồm cả bug và non-bug.
-3. Danh sách project/repository và từ khóa nhận diện.
-4. Nguồn log thực tế và cách owner đang truy cập.
-5. Thread bootstrap lookback và retention mong muốn.
-6. Data policy cho source private, production log, PII và attachment.
+- Lần đọc đầu của một file state mới chỉ ghi mốc, không xử lý tin cũ. Dùng lại file cũ sau nhiều ngày thì nó đọc bù từ mốc cũ và tốn nhiều lượt model.
+- File state phải có danh mục project (`projects/catalog`). File mới thì chép khóa đó từ `.agent-serve/terminal-gate/kv.json`; thiếu nó thì mọi incident dừng ở `needs_input`.
+- Báo cáo gửi riêng cho owner bằng bot, không gửi vào group. Trần 3 báo cáo mỗi vòng và 10 mỗi ngày.
+
+Còn mở:
+
+1. Mẫu thật đã redact, gồm cả tin không phải lỗi, để chỉnh từ khóa và ngưỡng.
+2. Ngưỡng Phase 5 (1–2 tuần hoặc 30 incident do owner chấm), đếm từ lúc nghe group chạy liên tục.
+
+## 7b. Để lại cho bước tối ưu
+
+Code đã đủ, nhưng chất lượng báo cáo tự động **chưa đạt**. Mốc để so (2026-12-26, 4 case × 2 lần, không có Grafana): repo đúng 8/8, nguyên nhân đúng 0/8 (một phần 5, sai 3), báo cáo bị judge chặn 3/8. Chi tiết: [phase-5-prep.md §10.2](docs/plans/phase-5-prep.md).
+
+1. **Nguyên nhân:** phân loại đúng thiết kế hoặc lỗi phía khách vẫn ra "bug"; giả thuyết thường dừng ở "chưa đủ bằng chứng".
+2. **Judge của báo cáo** chặn cả vì lỗi nhỏ (vai trò của một người, ngữ cảnh phụ), nên owner không nhận được báo cáo.
+3. **Chọn project:** việc của workbench bản mới hay bị xếp vào `cs-frontend`, có thể vì `wellytalk-monorepo` chưa có mô tả trong `chat-projects.json`. Sai project thì cũng không đọc được PRD.
+4. **Đáp án candidate cần owner xem lại:** `om_local_draft_switch` ghi bản mới không giữ nháp theo hội thoại, nhưng hai báo cáo đọc `main@5e46f75` đều nói code có giữ.
+5. **Chưa kiểm bằng dữ liệu thật:** log Grafana qua id trong link và qua `conv_id` (cần VPN), hai case cần log, listener với bước chọn project mới.
 
 ## 8. Giới hạn đã biết
 
@@ -391,7 +407,6 @@ Không chặn Phase 0, nhưng cần trước khi chạy Lark detection thật:
 - Grafana và GitLab chỉ tới được từ mạng công ty hoặc VPN. Không tới được thì nhánh log báo lỗi và `repo-agent` dừng ở bước fetch; muốn làm tiếp thì nêu commit có sẵn trên máy (`main@<sha>`).
 - Prod đang chạy commit nào chỉ suy từ tag trên máy. Biết chắc thì cần token GitLab chỉ đọc (owner cấp).
 - Lỗi chỉ lộ ra với backend thật thì không tái hiện được ở đây. E2e trên UAT cần owner cấp môi trường và tài khoản test.
-- Nhóm external (Tech Support): owner chưa quyết việc đưa nội dung và ảnh của khách vào report.
 - Bot DM, `eval`, `candidate` và việc trong repo dùng chung hạn mức 5 giờ của gói Claude. Chạy cả bộ eval hay candidate nhiều lần có thể làm bot DM ngừng trả lời tới giờ mở lại.
 - Không có approved Project/Global Memory.
 - Tin gửi thêm khi lượt Claude đang chạy được xếp thành lượt kế tiếp, không chen vào lượt đang chạy như runner Cursor.
