@@ -37,6 +37,7 @@ Tới hết 7/1/2027 lượt model chạy bằng `claude -p`: cần `claude` tr�
 | `npm run eval:list` | Liệt kê case eval. Không gọi model. |
 | `npm run eval -- [id…]` | Chạy eval. Không truyền id thì chạy cả bộ. |
 | `npm run room -- --message "…"` | Chạy workflow một lượt trên server tạm. |
+| `npm run route-gate` | Bốn lệnh kiểm tra, rồi mỗi tuyến 3 lần liên tiếp trên một commit. Tốn hạn mức gói Claude. |
 | `npm run bench -- <agent> …` | Chạy đúng một agent. |
 | `npm run trace -- <file.ndjson>` | Tóm tắt trace: agent, tool, token, câu cuối. |
 | `npm run candidate -- --chat oc_… [cờ]` | Chạy pipeline thật trên case của owner rồi chấm. Chỉ đọc Lark. Xem mục Candidate. |
@@ -422,7 +423,17 @@ npm run eval -- --max-concurrency 4
 
 `--dry-run` chỉ in case sẽ chạy.
 
-Kết quả nằm dưới `.agent-serve/evals/<stamp>/`. Mỗi case có file JSON gồm assertion, input, tool, và câu cuối. Đọc file đó trước khi sửa eval hoặc prompt.
+Chạy cổng của cả phòng: bốn lệnh kiểm tra, rồi mỗi tuyến 3 lần liên tiếp trên cùng một commit.
+
+```bash
+npm run route-gate
+npm run route-gate -- --resume
+npm run route-gate -- --only intake/find-bug,lark-relay --skip-checks
+```
+
+Cây làm việc phải sạch. Một lần hỏng thì tuyến đó dừng và lệnh sang tuyến kế tiếp. Hết hạn mức gói Claude thì cả lệnh dừng; giờ mở lại thì chạy `--resume`, tuyến đã đạt đủ trên đúng commit đó được giữ. Bảng tuyến, agent, thời gian, token và artifact nằm ở `.agent-serve/route-gate/<stamp>/summary.md`.
+
+Kết quả eval nằm dưới `.agent-serve/evals/<stamp>/`. Mỗi case có file JSON gồm assertion, input, tool, và câu cuối. Đọc file đó trước khi sửa eval hoặc prompt.
 
 Case fail để lại artifact. Ví dụ:
 

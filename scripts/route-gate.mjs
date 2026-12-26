@@ -1,6 +1,6 @@
 // Cổng của phòng: chạy bốn lệnh kiểm tra rồi mỗi tuyến 3 lần liên tiếp trên cùng một commit, bằng model thật.
 // usage: npm run route-gate -- [--times 3] [--only intake/chat,lark-relay] [--skip-checks] [--resume]
-//   --resume: đọc lần chạy gần nhất trên đúng commit này và bỏ qua tuyến đã đạt đủ (dùng khi hết hạn mức giữa chừng).
+//   --resume: đọc các lần chạy trước trên đúng commit này và bỏ qua tuyến đã đạt đủ (dùng khi hết hạn mức giữa chừng).
 // Một lần hỏng thì tuyến đó dừng, vì không còn đủ số lần liên tiếp. Hết hạn mức hoặc chưa đăng nhập thì dừng cả lệnh.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -50,7 +50,7 @@ if (dirty() !== "") {
 }
 
 const dir = path.join(ROOT, new Date().toISOString().replaceAll(":", "-"));
-const previous = args.includes("--resume") ? lastRun() : undefined;
+const previous = args.includes("--resume") ? earlierRoutes() : [];
 mkdirSync(dir, { recursive: true });
 const report = { commit, times, startedAt: new Date().toISOString(), checks: [], routes: [], stopped: "" };
 
@@ -66,7 +66,7 @@ if (!args.includes("--skip-checks")) {
 }
 
 for (const item of routes) {
-  const done = previous?.routes.find((row) => row.id === item.id && row.ok && row.attempts.length >= times);
+  const done = previous.find((row) => row.id === item.id && row.ok && row.attempts.length >= times);
   if (done) {
     console.log(`GIỮ   ${item.id}: đã đạt ${done.attempts.length} lần trên commit này`);
     report.routes.push(done);
@@ -159,10 +159,10 @@ function sum(items, key) {
   return items.reduce((total, item) => total + (item[key] ?? 0), 0);
 }
 
-function lastRun() {
-  if (!existsSync(ROOT)) return undefined;
+function earlierRoutes() {
+  if (!existsSync(ROOT)) return [];
   const runs = readdirSync(ROOT).sort().reverse().map((name) => path.join(ROOT, name, "summary.json")).filter(existsSync);
-  return runs.map((file) => JSON.parse(readFileSync(file, "utf8"))).find((run) => run.commit === commit);
+  return runs.map((file) => JSON.parse(readFileSync(file, "utf8"))).filter((run) => run.commit === commit).flatMap((run) => run.routes);
 }
 
 function save() {
