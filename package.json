@@ -11,6 +11,7 @@
     "eval:list": "agent-sdk eval --dir . --list",
     "eval": "npm run -s patch && node scripts/with-env.mjs agent-sdk eval --dir .",
     "room": "npm run -s patch && node scripts/with-env.mjs agent-sdk run --dir . --timeout-ms 600000",
+    "route-gate": "npm run -s patch && node scripts/with-env.mjs node scripts/route-gate.mjs",
     "bench": "npm run -s patch && node scripts/with-env.mjs node scripts/bench.mjs",
     "trace": "node scripts/trace-summary.mjs",
     "patch": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs && node scripts/patch-claude-runner.mjs",
