@@ -120,7 +120,7 @@ export default defineEval({
         t.calledSubagent("classify", { output: (text) => classifyShape(text, "find-bug") });
         t.calledSubagent("find-bug", {
           output: (text) => hasParts(text, ["Ngữ cảnh", "Log liên quan", "Kết luận", "Thiếu gì"])
-            && subagentText(text).includes("jwt expired") && /thấy lỗi trong log/i.test(subagentText(text)),
+            && subagentText(text).includes("jwt expired") && /(?<!không |chưa )thấy lỗi trong log/i.test(subagentText(text)),
         });
         t.calledSubagent("judge", { output: (text) => judgeShape(text) && /^verdict:\s*pass\s*$/im.test(subagentText(text)) });
         t.notCalledTool("check-log");
