@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { EvidenceItem, IncomingMessage } from "../../contracts";
+import { linkShapes } from "../link-shape";
 import { redactSecrets, stripRich } from "../redact";
 
 /** `ref` có khi repo đã được ghim ở một commit (vd `main@a1b2c3d (2026-12-17)`); `path` khi đó là worktree tại commit đó. */
@@ -18,6 +19,7 @@ const CODE_EXT = "(?:tsx?|jsx?|mjs|cjs|vue|py|go|java|kt|rb|php|css|scss|json|ya
 export function searchBrief(messages: readonly IncomingMessage[], evidence: readonly EvidenceItem[], repo: SearchRepo): string {
   const thread = messages.filter((m) => !m.deleted).map((m) => `${m.sender.name || m.sender.id}: ${m.content}`).join("\n");
   const clean = (t: string, n: number) => redactSecrets(stripRich(t)).slice(0, n);
+  const links = linkShapes(messages);
   const usable = evidence.filter((e) => (e.status === "success" || e.status === "conflict") && e.type !== "lark" && e.type !== "source");
   return [
     `Repository: ${repo.id}${repo.about ? ` — ${repo.about}` : ""}`,
@@ -25,6 +27,7 @@ export function searchBrief(messages: readonly IncomingMessage[], evidence: read
     "<<<THREAD",
     clean(thread, THREAD_CAP),
     "THREAD>>>",
+    ...(links.length ? ["Link người báo đưa (dữ liệu, máy đọc nguyên văn, phần có thể là khóa đã che):", "<<<LINK", ...links.map((l) => l.text), "LINK>>>"] : []),
     ...usable.flatMap((e) => [`Bằng chứng ${e.type} (${e.source}):`, "<<<EVIDENCE", clean(e.excerpt, EVIDENCE_CAP), "EVIDENCE>>>"]),
   ].join("\n");
 }
@@ -62,6 +65,7 @@ export function verifyPaths(text: string, repoPath: string): { text: string; mis
 export const SEARCH_RULES = [
   "Bạn là kỹ sư đọc code để tìm CHỖ SINH RA triệu chứng mà người dùng báo. Chỉ đọc: dùng Read, Grep, Glob. Không sửa file, không chạy lệnh.",
   "Làm theo thứ tự: (1) xác định tính năng và màn hình bị nói tới, (2) tìm trong code nơi xử lý đúng hành vi đó, (3) đọc đủ để nói điều kiện/biểu thức quyết định hành vi.",
+  "Dữ liệu người báo đưa (link, id, tham số) có gì bất thường, ví dụ chữ mẫu chưa thay, giá trị trống, tham số nằm ngoài hoặc sai chỗ trong link, thì tìm thêm chỗ code đọc và tách dữ liệu đó, và nói dữ liệu nguyên văn ấy được hiểu ra sao. Lỗi có thể do dữ liệu, không phải do code.",
   "Trả đúng các mục sau, mỗi mục ngắn gọn:",
   "Vùng code: tối đa 6 dòng `đường/dẫn/file.ext:dòng — vai trò`. Chỉ ghi file bạn đã mở.",
   "Hành vi trong code: điều kiện hoặc luồng quyết định kết quả người dùng thấy, trích tối đa vài dòng code then chốt.",

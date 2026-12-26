@@ -13,7 +13,7 @@ const ID_FALLBACK = ["cs-chat-rpc", "cs-agent-rpc"];
 const EVIDENCE_ROW = 300;
 /** Minutes read after an id was created: the branch gets one lookup, so it cannot ask again for later lines. */
 const AFTER_CREATION = 30;
-const TYPED_TIME = /\b\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})/;
+const TYPED_TIME = /\b(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?)(?:(Z|[+-]\d{2}:?\d{2})|\s?(?:UTC|GMT)([+-]\d{2}:?\d{2}))/;
 /** "12-14 16:51 (GMT+8)": month-day, clock time and a zone, the way people write it in a thread. The year comes from the message. */
 const SHORT_TIME = /\b(\d{1,2})[-/](\d{1,2})\s+(\d{1,2}):(\d{2})\s*\(?(?:GMT|UTC)\s?([+-]\d{1,2})(?::?(\d{2}))?\)?/i;
 /** The `[2026-12-16T16:52:57+07:00] Name:` header Lark puts on each forwarded line: when it was said, not when the event happened. */
@@ -23,8 +23,8 @@ const stripHeaders = (text: string) => text.replace(/\[\d{4}-\d{2}-\d{2}T[^\]]*\
 export function eventTime(messages: readonly IncomingMessage[]): string | undefined {
   for (const m of messages) {
     const body = stripHeaders(m.content);
-    const full = TYPED_TIME.exec(body)?.[0];
-    if (full) return full;
+    const full = TYPED_TIME.exec(body);
+    if (full) return `${full[1]}${full[2] ?? full[3]}`;
   }
   for (const m of messages) {
     const hit = SHORT_TIME.exec(stripHeaders(m.content));

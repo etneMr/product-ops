@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync } from "node:fs";
 import path from "node:path";
-import { loadChatProjects, projectsForChat } from "../chat-projects";
+import { projectChoices, projectsForChat } from "../chat-projects";
 import { claudeLimitSeen } from "../claude-limit";
 import { projectResolver } from "../investigate/resolve-project";
 import { createAdapters, gitLocator } from "../investigate/adapters";
@@ -85,9 +85,7 @@ export async function runCandidateCli(argv: string[]): Promise<number> {
   const catalog = loadCatalog(o.state);
   const byId = new Map(catalog.map((p) => [p.id, p]));
   const projects = projectsForChat(catalog.map((p) => ({ id: p.id, name: p.name, keywords: p.keywords })), o.chat);
-  const hints = new Map<string, string>();
-  for (const list of Object.values(loadChatProjects())) for (const e of list) if (e.hint) hints.set(e.project.toLowerCase(), e.hint);
-  const resolveProject = projectResolver(triage, async () => catalog.map((p) => ({ id: p.id, name: p.name, keywords: p.keywords, ...(hints.get(p.name.toLowerCase()) ?? hints.get(p.id.toLowerCase()) ? { hint: hints.get(p.name.toLowerCase()) ?? hints.get(p.id.toLowerCase()) } : {}) })));
+  const resolveProject = projectResolver(triage, async (chatId) => projectChoices(catalog.map((p) => ({ id: p.id, name: p.name, keywords: p.keywords })), chatId));
   const prd = prdServiceFromEnv();
   const branches = createAdapters({
     ...(prd ? { prd: { loadRows: async () => [], projectName: async (p: string) => byId.get(p)?.name, service: prd } } : {}),

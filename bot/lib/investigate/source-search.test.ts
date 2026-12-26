@@ -114,3 +114,12 @@ test("source branch: git grep tất định ở ref main + lịch sử, không g
   assert.notEqual(pinFailed!.status, "success");
   assert.equal(searched, false, "không rơi về working tree khi pin ref lỗi");
 });
+
+test("the search brief describes an odd link instead of dropping it, and never shows the opaque part", () => {
+  const code = Buffer.from(`01a25b71-0000-76b4-956e-bcb2b933d9f4|${"c".repeat(64)}`).toString("base64");
+  const brief = searchBrief([msg(`Access denied https://widget.example.com/${code} user_id= ' ' & user_name = ' '`)], [], { id: "fe", path: "/x" });
+  assert.match(brief, /không có dấu \?/);
+  assert.match(brief, /nằm ngoài link: user_id = \(chỉ có "' '"\) & user_name/);
+  assert.ok(!brief.includes(code) && !brief.includes("c".repeat(30)));
+  assert.ok(!searchBrief([msg("xem https://a.example.com/docs/page")], [], { id: "fe", path: "/x" }).includes("<<<LINK"));
+});

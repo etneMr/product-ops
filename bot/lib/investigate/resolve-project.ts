@@ -39,9 +39,9 @@ export function acceptChoice(text: string, projects: readonly ProjectChoice[]): 
   }
 }
 
-export function projectResolver(model: Model, projects: () => Promise<readonly ProjectChoice[]>) {
+export function projectResolver(model: Model, projects: (chatId: string) => Promise<readonly ProjectChoice[]>) {
   return async (input: { incident: Incident; messages: readonly IncomingMessage[]; evidence: readonly EvidenceItem[] }): Promise<string | undefined> => {
-    const list = await projects();
+    const list = await projects(input.messages[0]?.chatId ?? "");
     if (list.length === 0) return undefined;
     return acceptChoice(await model(SYSTEM, resolveRequest(input.messages, input.evidence, list)), list);
   };

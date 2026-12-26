@@ -10,6 +10,7 @@ import { loadRpcMethods, logQueryPicker } from "./investigate/pick-log-query";
 import { loadRepoMap, repoPicker } from "./investigate/pick-repos";
 import { claudeSourceSearcher, claudeImageDescriber, claudeVideoDescriber, larkImageDownloader, larkVideoDownloader, swiftFrameExtractor } from "./investigate/image-reader";
 import { investigate } from "./investigate/coordinator";
+import { projectResolver } from "./investigate/resolve-project";
 import type { McpReader } from "./investigate/branches/meegle";
 import { prdProjectKey, prdServiceFromEnv } from "./prd-service";
 import { loadPrdDigest, type PrdFiles } from "./prd-store";
@@ -20,7 +21,7 @@ import type { LarkRawMessage } from "./lark-normalize";
 import { relayHeader } from "./relay-targets";
 import type { ProjectKeywords } from "./signal-features";
 import type { ThreadPage } from "./thread-poll";
-import { projectsForChat } from "./chat-projects";
+import { projectChoices, projectsForChat } from "./chat-projects";
 import { reportRound } from "./report/runtime";
 import { planTriageModel, type TriageModel } from "./triage";
 
@@ -469,7 +470,7 @@ async function isGitRepo(dir: string | undefined): Promise<boolean> {
   }
 }
 
-/** Coordinator bound to this runtime. PRD and Meegle are not reachable from the listener. */
+/** Coordinator bound to this runtime. `candidate/cli.ts` measures this same flow: a step added here belongs there too, and the other way round. */
 function investigator(s: State): ((incidentId: string) => Promise<{ state: string }>) | undefined {
   const store = s.store;
   if (!investigationEnabled() || !store) return undefined;
@@ -483,6 +484,8 @@ function investigator(s: State): ((incidentId: string) => Promise<{ state: strin
     image: { download: larkImageDownloader(), describe: claudeImageDescriber(), video: { download: larkVideoDownloader(), frames: swiftFrameExtractor(), describe: claudeVideoDescriber() } },
     prd: files || prdService ? { loadRows: prdRows, projectName: (p) => catalogName(s, p), service: prdService } : undefined,
   });
+  const model = planTriageModel(60_000);
+  const resolveProject = model && projectResolver(model, async (chatId) => projectChoices(await catalogKeywords(s), chatId));
   return (incidentId) =>
     investigate(incidentId, {
       store,
@@ -490,6 +493,7 @@ function investigator(s: State): ((incidentId: string) => Promise<{ state: strin
       loadMessages: (id) => store.incidentMessages(id),
       prdMapped: async (p) => (prdService !== undefined && prdProjectKey((await catalogName(s, p)) ?? "") !== undefined) || (await prdRows()).length > 0,
       sourceReady: async (p) => isGitRepo(await catalogRepo(s, p)),
+      resolveProject,
       sourceWithoutProject: !!loadRepoMap(),
       log: relayLog,
     });
