@@ -5,7 +5,7 @@ description: Người dùng nhờ check log CS theo conversation, visitor, reque
 
 # Tra log
 
-Cửa ngõ tự làm bằng `check-log`, không giao agent con, không gọi `room`. Tin đã dán sẵn dòng log và nhờ tìm bug từ chính log đó thì không dùng skill này, kể cả khi trong log có id: làm theo skill `intake`.
+Cửa ngõ tự làm bằng `check-log`, không giao agent con, không gọi `room`. Tin đã dán sẵn dòng log và nhờ tìm bug từ chính log đó thì không dùng skill này, kể cả khi trong log có id: làm theo skill `intake`. Họ còn nhờ tra thêm log theo id thì vẫn dùng skill này.
 
 ## Gọi
 

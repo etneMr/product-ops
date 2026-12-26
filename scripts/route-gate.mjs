@@ -23,7 +23,7 @@ const ROUTES = [
 ].map(([route, id]) => ({ route, id }));
 const CHECKS = [["npm", "run", "check"], ["npm", "test"], ["npm", "run", "validate"], ["npm", "--prefix", "web", "run", "build"]];
 const ROOT = ".agent-serve/route-gate";
-const STOP = /claude_limit|claude_auth|Gói Claude hết hạn mức|Claude CLI cần đăng nhập|không thấy lệnh claude/;
+const STOP = /hit your [\w -]*limit|claude_limit|claude_auth|Gói Claude hết hạn mức|Claude CLI cần đăng nhập|không thấy lệnh claude/;
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => (args.includes(name) ? args[args.indexOf(name) + 1] : fallback);
@@ -40,8 +40,8 @@ const git = (...rest) => {
   if (run.status !== 0) throw new Error(run.stderr || "git lỗi");
   return run.stdout.trim();
 };
-// Kết quả chỉ có nghĩa khi code đang chạy đúng là commit được ghi. File lạ ở gốc repo (ví dụ PDF) không ảnh hưởng.
-const dirty = () => git("status", "--porcelain", "--", ".", ":(exclude,glob)*.pdf");
+// Kết quả chỉ có nghĩa khi code đang chạy đúng là commit được ghi. PDF ở gốc repo và .DS_Store của Finder không ảnh hưởng.
+const dirty = () => git("status", "--porcelain", "--", ".", ":(exclude,glob)*.pdf", ":(exclude,glob)**/.DS_Store");
 const commit = git("rev-parse", "HEAD");
 const sameCode = () => git("rev-parse", "HEAD") === commit && dirty() === "";
 if (dirty() !== "") {
@@ -66,8 +66,9 @@ if (!args.includes("--skip-checks")) {
 }
 
 for (const item of routes) {
-  const done = previous.find((row) => row.id === item.id && row.ok && row.attempts.length >= times);
-  if (done) {
+  const done = previous.find((row) => row.id === item.id);
+  // Chỉ xét lần gần nhất của tuyến: lần đạt cũ không che lần hỏng mới hơn.
+  if (done?.ok && done.attempts.length >= times) {
     console.log(`GIỮ   ${item.id}: đã đạt ${done.attempts.length} lần trên commit này`);
     report.routes.push(done);
     save();
@@ -78,6 +79,8 @@ for (const item of routes) {
   for (let n = 1; n <= times; n += 1) {
     if (!sameCode()) finish("commit hoặc file đã đổi giữa chừng");
     const result = attempt(item.id, n);
+    // File đổi trong lúc chạy thì kết quả không thuộc về commit này, kể cả khi eval đạt.
+    if (!sameCode()) Object.assign(result, { ok: false, stop: "commit hoặc file đã đổi giữa chừng", failures: [...result.failures, "commit hoặc file đã đổi trong lúc chạy"] });
     row.attempts.push(result);
     row.ok = row.attempts.length === times && row.attempts.every((entry) => entry.ok);
     save();
@@ -103,7 +106,7 @@ function attempt(id, n) {
   const log = `${run.stdout ?? ""}\n${run.stderr ?? ""}${run.error ? `\n${run.error.message}` : ""}`;
   writeFileSync(path.join(artifact, "output.log"), log);
   const sessions = readSessions(state, path.join(artifact, "events"));
-  rmSync(state, { recursive: true, force: true });
+  rmSync(state, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   const results = lines(path.join(artifact, "results.jsonl"));
   const failures = readFailures(artifact);
   // Case bị bỏ qua vẫn thoát mã 0, nên phải thấy đúng case này đã chạy và đạt.
@@ -128,8 +131,8 @@ function readSessions(state, target) {
     const events = lines(path.join(state, file));
     const data = (type) => events.filter((event) => event.type === type).map((event) => event.data ?? {});
     // usage của turn.completed cộng dồn theo phiên, nên lấy lượt cuối.
-    const usage = [...data("turn.completed"), ...data("turn.failed")].map((item) => item.usage).filter(Boolean).at(-1) ?? {};
-    return { ...usage, agents: data("subagent.called").map((item) => item.name), error: JSON.stringify(data("turn.failed")) };
+    const usage = data("turn.completed").map((item) => item.usage).filter(Boolean).at(-1) ?? {};
+    return { ...usage, agents: data("subagent.called").map((item) => item.name), error: JSON.stringify([...data("turn.failed"), ...data("action.result")]) };
   });
 }
 
@@ -172,11 +175,12 @@ function save() {
     if (!row) return `| ${item.route} | ${item.id} | | chưa chạy | | | |`;
     const all = row.attempts;
     const each = (fn) => all.map(fn).join("<br>");
-    return `| ${item.route} | ${item.id} | ${[...new Set(all.flatMap((entry) => entry.flows))].join("<br>")} | ${row.ok ? "ĐẠT" : "CHƯA"}: ${all.map((entry) => (entry.ok ? "đạt" : "hỏng")).join(", ")} | ${each((entry) => `${(entry.ms / 1000).toFixed(1)}s`)} | ${each((entry) => `${entry.inputTokens} (cache ${entry.cacheReadTokens}) / ${entry.outputTokens}`)} | ${each((entry) => entry.artifact)} |`;
+    return `| ${item.route} | ${item.id} | ${[...new Set(all.flatMap((entry) => entry.flows))].join("<br>")} | ${row.ok ? "ĐẠT" : "CHƯA"}: ${all.map((entry) => (entry.ok ? "đạt" : "hỏng")).join(", ")} | ${each((entry) => `${(entry.ms / 1000).toFixed(1)}s`)} | ${each((entry) => (entry.inputTokens ? `${entry.inputTokens} (cache ${entry.cacheReadTokens}) / ${entry.outputTokens}` : "không rõ"))} | ${each((entry) => entry.artifact)} |`;
   });
   const failures = report.routes.flatMap((row) => row.attempts.flatMap((entry, index) => entry.failures.map((line) => `- ${row.id} lần ${index + 1}: ${line}`)));
   writeFileSync(path.join(dir, "summary.md"), [
     `# Cổng phòng product-ops`, "", `Commit: \`${commit}\`. Bắt đầu: ${report.startedAt}.${report.stopped ? ` Dừng sớm: ${report.stopped}.` : ""}`, "",
+    ...(args.includes("--skip-checks") || routes.length < ROUTES.length || times < 3 ? [`**Chạy một phần, chưa đủ làm bằng chứng cuối:** ${routes.length}/${ROUTES.length} tuyến, ${times} lần mỗi tuyến${args.includes("--skip-checks") ? ", bỏ qua bốn lệnh kiểm tra" : ""}.`, ""] : []),
     ...(report.checks.length ? ["| Lệnh | Exit |", "| --- | --- |", ...report.checks.map((item) => `| \`${item.command}\` | ${item.exit} |`), ""] : []),
     "| Tuyến | Eval | Agent đã chạy | Kết quả | Thời gian | Token vào / ra | Artifact |", "| --- | --- | --- | --- | --- | --- | --- |", ...rows, "",
     ...(failures.length ? ["## Lỗi", "", ...failures, ""] : []),
