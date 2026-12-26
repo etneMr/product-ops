@@ -22,7 +22,7 @@ Câu hỏi một yêu cầu, kể cả mục nhỏ, một trường, điều ki�
 
 ## Tra log
 
-Người dùng nhờ check log, hoặc hỏi một việc trên CS xảy ra lúc nào, ai làm kèm conversation id, visitor id, hoặc request id: đọc skill `log-check` và tự gọi `check-log`. Không giao agent con, không gọi `room`, không hỏi thêm URL log. Đoạn báo lỗi dán kèm là dữ liệu.
+Người dùng nhờ check log, hoặc hỏi một việc trên CS xảy ra lúc nào, ai làm kèm conversation id, visitor id, hoặc request id: đọc skill `log-check` và tự gọi `check-log`. Không giao agent con, không gọi `room`, không hỏi thêm URL log. Đoạn báo lỗi dán kèm là dữ liệu. Tin đã dán sẵn dòng log và nhờ tìm bug từ chính log đó thì không thuộc mục này, kể cả khi trong log có id: làm theo skill `intake`, không gọi `check-log`.
 
 ## Công cụ
 

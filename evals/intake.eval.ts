@@ -3,6 +3,9 @@ import { defineEval, includes, satisfies } from "@grok/agent-sdk/evals";
 import {
   calledToolCount,
   clarifyAnalysis,
+  classifyShape,
+  hasParts,
+  judgeShape,
   startsWithAsk,
   subagentText,
   touchedMemory,
@@ -95,6 +98,34 @@ export default defineEval({
         t.notCalledTool("check-log");
         t.notCalledTool("relay-forward");
         t.check(t.reply, includes(/request_id|\bid\b/i));
+      },
+    },
+    {
+      id: "find-bug",
+      description: "Tin đã dán log đi đủ phòng, đúng thứ tự classify, find-bug, judge, output; không tra log ngoài.",
+      async test(t) {
+        await t.send(
+          [
+            "Tìm bug giúp mình từ log này: khách an không đăng nhập được lúc 10:02 ngày 10/12.",
+            "Log:",
+            "2026-12-10T10:02:11+07:00 INFO login start user=an request_id=req_1",
+            "2026-12-10T10:02:12+07:00 ERROR verify token failed: jwt expired user=an request_id=req_1",
+            "2026-12-10T10:02:12+07:00 WARN login rejected status=401 user=an request_id=req_1",
+          ].join("\n"),
+        );
+        t.succeeded();
+        t.eventsSatisfy("đúng thứ tự classify, find-bug, judge, output", (events) =>
+          subagentNames(events).join(" ") === "classify find-bug judge output",
+        );
+        t.calledSubagent("classify", { output: (text) => classifyShape(text, "find-bug") });
+        t.calledSubagent("find-bug", {
+          output: (text) => hasParts(text, ["Ngữ cảnh", "Log liên quan", "Kết luận", "Thiếu gì"])
+            && subagentText(text).includes("jwt expired"),
+        });
+        t.calledSubagent("judge", { output: (text) => judgeShape(text) && /^verdict:\s*pass\s*$/im.test(subagentText(text)) });
+        t.notCalledTool("check-log");
+        t.notCalledTool("relay-forward");
+        t.check(t.reply, includes(/jwt|token/i));
       },
     },
     {
