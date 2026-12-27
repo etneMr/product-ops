@@ -3,7 +3,7 @@ import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { extractNeedles } from "../../source-trace/fingerprint";
 import { runGit } from "../../source-trace/git";
-import { formatHistory, formatTicketCommit, ticketCommits, traceRegion, verifyCommits } from "../../source-trace/history";
+import { formatHistory, formatTicketCommit, ticketCommits, traceRegion, TEST_FILE, verifyCommits } from "../../source-trace/history";
 import { formatHits, grepNeedles, type NeedleHit } from "../../source-trace/locate";
 import { formatHops, traceRoute } from "../../source-trace/route";
 import type { EvidenceItem, IncomingMessage } from "../../contracts";
@@ -22,11 +22,13 @@ const MIN_SEARCH_MS = 15_000;
 const WINDOW = 10;
 const EXT = "(?:tsx?|jsx?|mjs|cjs|vue|py|go|dart|java|kt|rb|php)";
 /** Chữ chỉ thấy trong tài liệu hay file ngôn ngữ thì chưa ra chỗ xử lý. */
-const NOT_CODE = /\.(?:json|ya?ml|po|properties|md)$/i;
+const NOT_CODE = /\.(?:json|arb|ya?ml|po|properties|md)$/i;
 const MAX_TICKETS = 2;
 const MAX_REGIONS = 2;
 /** Lịch sử git là phần thêm: chậm thì bỏ, không để mất câu trả lời đã có. */
 const HISTORY_GRACE_MS = 3_000;
+const HISTORY_MAX_MS = 10_000;
+const HISTORY_CAP = 1_000;
 
 export type Anchor = { file: string; line?: number };
 export type SourceHit = { file: string; line?: number; text: string };
@@ -77,9 +79,11 @@ export function ticketIds(texts: readonly string[]): string[] {
 /** Vùng code (file:dòng) mà model nêu và có thật trong repo, mỗi file một vùng, bỏ test. */
 export function citedRegions(text: string, repoPath: string): { file: string; line: number }[] {
   const out = new Map<string, { file: string; line: number }>();
-  for (const m of text.matchAll(new RegExp(`(?<![\\w./@:-])((?:[\\w@.-]+/)+[\\w@.-]+\\.${EXT}):(\\d+)`, "g"))) {
+  // Chỗ host đã đánh dấu là không có thật thì không lần theo.
+  const real = text.replace(/\[không thấy[^\]]*\]/g, " ");
+  for (const m of real.matchAll(new RegExp(`(?<![\\w./@:-])((?:[\\w@.-]+/)+[\\w@.-]+\\.${EXT}):(\\d+)`, "g"))) {
     const file = m[1]!;
-    if (out.has(file) || file.split("/").includes("..") || /(^|\/)(__tests__|tests?|e2e)\/|\.(test|spec)\./.test(file) || !existsSync(path.join(repoPath, file))) continue;
+    if (out.has(file) || file.split("/").includes("..") || TEST_FILE.test(file) || !existsSync(path.join(repoPath, file))) continue;
     out.set(file, { file, line: Number(m[2]) });
     if (out.size >= MAX_REGIONS) break;
   }
@@ -136,7 +140,7 @@ export function sourceBranch(deps: SourceDeps): Branch {
           if (chain) out.push(chain);
         }
         const tickets = ticketIds([...live.map((m) => m.content), ...(evidence ?? []).filter((e) => e.type === "meegle").map((e) => e.source)]);
-        const extraTime = () => Math.max(HISTORY_GRACE_MS, deadline - Date.now());
+        const extraTime = () => Math.min(HISTORY_MAX_MS, Math.max(HISTORY_GRACE_MS, deadline - Date.now()));
         for (const candidate of repos) {
           if (Date.now() - searchStartedAt >= SEARCH_BUDGET_MS || deadline - Date.now() < minSearch) {
             failures.push(`hết ngân sách thời gian trước ${candidate.id}`);
@@ -186,10 +190,11 @@ export function sourceBranch(deps: SourceDeps): Branch {
             const commits = await verifyCommits(raw.text, r.path).catch(() => ({ text: raw.text, missing: [] as string[] }));
             const answer = { text: commits.text, missing: raw.missing };
             if (!answer.text.trim()) continue;
-            const history = await within(Promise.all(citedRegions(answer.text, r.path).map(async (at) => `Lịch sử ${at.file}:${at.line}\n${formatHistory(await traceRegion(r.path, { ...at, reportedAt }))}`)), extraTime()).catch(() => []);
+            const history = await within(Promise.all(citedRegions(answer.text, r.path).map(async (at) => `Lịch sử ${at.file}:${at.line}\n${formatHistory(await traceRegion(r.path, { ...at, reportedAt }))}`.slice(0, HISTORY_CAP))), extraTime()).catch(() => []);
             out.push({
               source: `repo:${r.id}`,
-              excerpt: [answer.text, ...history].join("\n\n"),
+              // Hai tiền tố này là của khối do host dựng (source-trace/report.ts), nên chữ của model không được mở đầu bằng chúng.
+              excerpt: [answer.text.replace(/^(?=Lịch sử |Ticket )/gm, "· "), ...history].join("\n\n"),
               reference: r.ref ? `${r.id}@${r.ref}` : r.path,
               provenance: `model đọc code read-only (Read/Grep/Glob) ${r.ref ? `ở ref ${r.ref}` : "trong working tree"} của ${r.id} theo triệu chứng trong thread; chưa chạy, chưa biết đã deploy chưa${history.length ? "; lịch sử do host chạy git" : ""}${answer.missing.length ? `; ${answer.missing.length} đường dẫn model nêu không tồn tại và đã bị đánh dấu` : ""}`,
               freshness: "live",

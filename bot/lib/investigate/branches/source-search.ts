@@ -29,7 +29,7 @@ export function searchBrief(messages: readonly IncomingMessage[], evidence: read
     "THREAD>>>",
     ...(links.length ? ["Link người báo đưa (dữ liệu, máy đọc nguyên văn, phần có thể là khóa đã che):", "<<<LINK", ...links.map((l) => l.text), "LINK>>>"] : []),
     ...usable.flatMap((e) => [`Bằng chứng ${e.type} (${e.source}):`, "<<<EVIDENCE", clean(e.excerpt, EVIDENCE_CAP), "EVIDENCE>>>"]),
-    ...(ticketCommits ? ["Commit nhắc ticket trong thread (dữ liệu, host lấy từ git). Đọc các file này trước, rồi nói code hiện tại đã xử lý triệu chứng chưa:", "<<<COMMIT", redactSecrets(ticketCommits).slice(0, EVIDENCE_CAP), "COMMIT>>>"] : []),
+    ...(ticketCommits ? ["Commit nhắc ticket trong thread (dữ liệu, host lấy từ git). Đọc các file này trước, rồi nói code hiện tại đã xử lý triệu chứng chưa:", "<<<COMMIT", clean(ticketCommits, EVIDENCE_CAP), "COMMIT>>>"] : []),
   ].join("\n");
 }
 

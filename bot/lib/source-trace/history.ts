@@ -12,8 +12,8 @@ export type History = {
   inDeployRef: DeployState;
   /** Tag đã so. Suy ra từ tag phát hành trên máy, không phải bằng chứng prod đang chạy bản đó. */
   release?: Release;
-  /** Tag phát hành đầu tiên chứa commit đưa vào (hoặc sửa gần nhất). */
-  since?: Release;
+  /** Tag phát hành đầu tiên chứa commit đưa vào (hoặc sửa gần nhất). null: repo có tag phát hành nhưng chưa tag nào chứa commit. */
+  since?: Release | null;
   /** Phần thân của commit đó: lý do đổi, nếu người viết có ghi. */
   why?: string;
   /** commit-đưa-vào: pickaxe tìm ra điểm xuất hiện; nghi-vấn: chỉ có commit đổi gần nhất/trong cửa sổ. */
@@ -91,17 +91,17 @@ export async function latestRelease(repo: string, before?: Date): Promise<Releas
   return before ? tags.find((t) => Date.parse(t.date) <= before.getTime()) : tags[0];
 }
 
-/** Tag phát hành đầu tiên chứa commit. Suy từ tag trên máy. */
-export async function firstRelease(repo: string, sha: string): Promise<Release | undefined> {
+/** Tag phát hành đầu tiên chứa commit, suy từ tag trên máy. null: chưa tag nào chứa nó. undefined: repo không dùng tag phát hành, nên không biết. */
+export async function firstRelease(repo: string, sha: string): Promise<Release | null | undefined> {
   const { stdout } = await runGit(repo, ["tag", "--list", "release-v*", "--contains", sha, "--sort=creatordate", `--format=%(refname:short)${FIELD}%(creatordate:iso-strict)`]);
   for (const line of stdout.split("\n")) {
     const [name, date] = line.split(FIELD);
     if (name && date && RELEASE_TAG.test(name)) return { name, date };
   }
-  return undefined;
+  return (await latestRelease(repo)) ? null : undefined;
 }
 
-const TRAILER = /^(?:[A-Z][\w-]*-by|See merge request|Closes|Change-Id|Merge branch)\b.*$/gim;
+const TRAILER = /^(?:[A-Z][\w-]*-by|See merge request|Closes (?:#|!|Meegle|https?:)|Change-Id|Merge branch).*$/gim;
 
 /** Thân commit gộp thành một dòng, bỏ trailer và dòng giống credential. */
 export async function commitBody(repo: string, sha: string, max = 400): Promise<string | undefined> {
@@ -110,9 +110,9 @@ export async function commitBody(repo: string, sha: string, max = 400): Promise<
   return text === "" ? undefined : text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-export type TicketCommit = { ticket: string; commit: Commit; files: string[]; since?: Release; why?: string };
+export type TicketCommit = { ticket: string; commit: Commit; files: string[]; since?: Release | null; why?: string };
 
-const TEST_FILE = /(^|\/)(__tests__|tests?|e2e|fixtures?)\/|\.(test|spec)\.[a-z]+$|_test\.(go|dart)$/i;
+export const TEST_FILE = /(^|\/)(__tests__|tests?|e2e|fixtures?)\/|\.(test|spec)\.[a-z]+$|_test\.(go|dart)$/i;
 const MAX_TICKET_COMMITS = 3;
 const MAX_TICKET_FILES = 10;
 
@@ -125,8 +125,8 @@ export async function ticketCommits(repo: string, ticket: string, rev = "HEAD"):
   return Promise.all(commits.map(async (commit) => {
     const files = (await runGit(repo, ["show", "-m", "--first-parent", "--name-only", "--format=", commit.sha])).stdout.split("\n").filter((f) => f && !TEST_FILE.test(f));
     const [since, why] = await Promise.all([firstRelease(repo, commit.sha).catch(() => undefined), commitBody(repo, commit.sha).catch(() => undefined)]);
-    if (why && commit.subject.startsWith("Merge ")) return { ticket, commit: { ...commit, subject: why.slice(0, 160) }, files: files.slice(0, MAX_TICKET_FILES), ...(since ? { since } : {}) };
-    return { ticket, commit, files: files.slice(0, MAX_TICKET_FILES), ...(since ? { since } : {}), ...(why ? { why } : {}) };
+    if (why && commit.subject.startsWith("Merge ")) return { ticket, commit: { ...commit, subject: why.slice(0, 160) }, files: files.slice(0, MAX_TICKET_FILES), ...(since === undefined ? {} : { since }) };
+    return { ticket, commit, files: files.slice(0, MAX_TICKET_FILES), ...(since === undefined ? {} : { since }), ...(why ? { why } : {}) };
   }));
 }
 
@@ -136,7 +136,7 @@ export async function traceRegion(repo: string, input: TraceInput): Promise<Hist
   const notes: string[] = [];
   const result: History = { windowCommits: [], inDeployRef: "unknown", confidence: "không-rõ", notes };
   const step = async <T>(what: string, fn: () => Promise<T>): Promise<T | undefined> => {
-    try { return await fn(); } catch (error) { notes.push(`${what}: ${error instanceof Error ? error.message.split("\n")[0]!.slice(0, 120) : "lỗi"}`); return undefined; }
+    try { return await fn(); } catch (error) { notes.push(`${what}: ${error instanceof Error && !error.message.startsWith("Command failed") ? error.message.split("\n")[0]!.slice(0, 120) : "git lỗi"}`); return undefined; }
   };
 
   if (input.line) result.lastChangedBy = await step("blame", () => blameLine(repo, input.file, input.line!, input.rev));
@@ -165,7 +165,7 @@ export async function traceRegion(repo: string, input: TraceInput): Promise<Hist
 }
 
 const c = (x: Commit) => `${x.sha7} ${x.date.slice(0, 10)} ${x.subject}${x.pr ? ` (PR ${x.pr})` : ""} — ${x.author}`;
-const sinceLine = (r: Release | undefined) => (r ? `Có từ bản: ${r.name} (${r.date.slice(0, 10)}; suy từ tag trên máy)` : undefined);
+const sinceLine = (r: Release | null | undefined) => (r === null ? "Có từ bản: chưa bản phát hành nào trên máy chứa commit này" : r ? `Có từ bản: ${r.name} (${r.date.slice(0, 10)}; suy từ tag trên máy)` : undefined);
 const whyLine = (why: string | undefined) => (why ? `Lý do ghi trong commit: ${why}` : undefined);
 
 export function formatTicketCommit(t: TicketCommit): string {
@@ -184,13 +184,16 @@ export function formatHistory(h: History): string {
   ].filter(Boolean).join("\n");
 }
 
-/** Hash trong câu trả lời của model phải là commit có thật; hash không có bị thay bằng dấu hiệu. */
+/**
+ * Hash trong câu trả lời của model phải là commit có thật; hash không có bị thay bằng dấu hiệu.
+ * Chuỗi toàn chữ số là mã hội thoại, ticket, cid: giữ nguyên, vì đó là mốc để tra log.
+ */
 export async function verifyCommits(text: string, repo: string): Promise<{ text: string; missing: string[] }> {
   const missing: string[] = [];
   const seen = new Map<string, boolean>();
   for (const m of text.matchAll(/(?<![\w/.-])([0-9a-f]{7,40})(?![\w-])/g)) {
     const h = m[1]!;
-    if (seen.has(h)) continue;
+    if (seen.has(h) || /^\d+$/.test(h)) continue;
     seen.set(h, await runGit(repo, ["cat-file", "-e", `${h}^{commit}`]).then(() => true, () => false));
   }
   const out = text.replace(/(?<![\w/.-])([0-9a-f]{7,40})(?![\w-])/g, (whole, h: string) => {

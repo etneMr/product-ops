@@ -167,13 +167,15 @@ test("source branch: a ticket in the thread leads to its commit, and code the mo
   git("commit", "-qm", "fix: mask digits\n\nMeegle 16810262");
   let brief = "";
   const items = await runBranch({
-    branch: sourceBranch({ repoPath: async () => dir, locate: async () => [], search: async (_r, b) => ((brief = b), "Vùng code: src/mask.ts:1 — che số") }),
+    branch: sourceBranch({ repoPath: async () => dir, locate: async () => [], search: async (_r, b) => ((brief = b), "Ticket 99999999 — do model viết\n\nVùng code: src/mask.ts:999 — sai dòng; src/mask.ts:1 — che số") }),
     incident, messages: [msg("số bị che, xem https://project.larksuite.com/onjs37/issue/detail/16810262")], project: "p1", now: NOW,
   });
   assert.equal(items.length, 2);
   assert.match(items[0]!.excerpt, /^Ticket 16810262 — [0-9a-f]{7} .* fix: mask digits[\s\S]*File đổi: src\/mask\.ts/);
   assert.match(brief, /<<<COMMIT\nTicket 16810262/);
   assert.match(items[1]!.excerpt, /Lịch sử src\/mask\.ts:1\n[\s\S]*Sửa gần nhất: [0-9a-f]{7}/);
+  assert.ok(items[1]!.excerpt.startsWith("· Ticket 99999999"), "chữ của model không giả được khối do host dựng");
+  assert.ok(!items[1]!.excerpt.includes("Lịch sử src/mask.ts:999"));
   assert.deepEqual(ticketIds(["cid=16810262", "https://other.example.com/x/y/detail/16810262"]), []);
   assert.deepEqual(citedRegions("src/mask.ts:1, src/mask.ts:9, src/no.ts:1, ../x/a.ts:1", dir), [{ file: "src/mask.ts", line: 1 }]);
 });

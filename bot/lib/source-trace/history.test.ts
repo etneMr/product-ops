@@ -97,5 +97,19 @@ test("ticketCommits: commit nhắc đúng mã, bỏ file test, có bản phát h
   assert.deepEqual(await ticketCommits(repo, "1684731"), []);
   assert.deepEqual(await ticketCommits(repo, "--all"), []);
   assert.equal((await traceRegion(repo, { file: "close.go", line: 1 })).since?.name, "release-v1.1.0");
+  writeFileSync(path.join(repo, "close.go"), "package x // chưa phát hành\n");
+  commit(repo, "fix: later\n\nCloses the popup first. Meegle 16999999", "2026-12-20T10:00:00Z");
+  const [unreleased] = await ticketCommits(repo, "16999999");
+  assert.deepEqual([unreleased!.since, unreleased!.why], [null, "Closes the popup first. Meegle 16999999"]);
+  assert.match(formatHistory(await traceRegion(repo, { file: "close.go", line: 1 })), /Có từ bản: chưa bản phát hành nào/);
+  const broken = await traceRegion(repo, { file: "close.go", line: 999 });
+  assert.ok(!broken.notes.join(" ").includes(repo), "ghi chú lỗi không lộ đường dẫn trên máy");
   assert.notEqual(sha, c3);
+});
+
+test("verifyCommits: mã hội thoại và mã ticket toàn chữ số không bị coi là hash", async () => {
+  const { repo } = fixture();
+  const text = "conv_id 2130816563169955840, ticket 16810262";
+  assert.deepEqual(await verifyCommits(text, repo), { text, missing: [] });
+  assert.deepEqual((await verifyCommits("commit abcdef1", repo)).missing, ["abcdef1"]);
 });

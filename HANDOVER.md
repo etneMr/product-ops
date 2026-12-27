@@ -401,6 +401,7 @@ Code đã đủ, nhưng chất lượng báo cáo tự động **chưa đạt**.
 - Mốc tìm code rút từ mô tả ảnh bị ghép lệch dấu ngoặc (`, URL`, `và đóng`), nên case mũi tên cuộn chỉ grep ra file không liên quan.
 - Grep thấy chữ hiển thị là bỏ bước model đọc code. Giờ chữ chỉ có trên ảnh, hoặc link người báo đưa có điều bất thường, thì vẫn đọc code. Đổi lại, các case đó tốn thêm tối đa 3 lượt sonnet. Hết giờ thì giữ phần đã tìm được và ghi repo nào chưa đọc.
 - Vùng code model đọc được giờ có lịch sử git: commit, lý do ghi trong commit, bản phát hành đầu tiên. Thread hoặc ticket có link Meegle thì host tìm commit nhắc mã đó và đưa các file đã sửa cho model đọc trước. Thử trên `wellytalk-monorepo@5e46f75`: ticket 16810262 ra hotfix sửa `useTrackIsAtBottom.ts` (có từ v1.4.4); case mất nháp ra commit `51cbad7` (có từ v1.4.14).
+- Mã hội thoại, mã ticket trong câu trả lời đọc code không còn bị đổi thành `[không thấy commit: …]`.
 - Chọn project giờ có mô tả bản cũ, bản mới từ `repo-map.json`.
 - Judge chỉ bắt viết lại khi vấn đề làm hiểu sai nguyên nhân, tình trạng, project hoặc việc cần làm. Góp ý nhỏ đi kèm báo cáo. Vẫn chặn khi còn vấn đề đáng kể sau một lần viết lại.
 

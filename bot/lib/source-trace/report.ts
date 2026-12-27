@@ -2,6 +2,8 @@
 import type { EvidenceItem } from "../contracts";
 
 const MAX_LINES = 6;
+/** Ticket có thể chỉ được nhắc kèm, nên không để nó đẩy phần truy vết vùng code ra ngoài. */
+const MAX_TICKET_LINES = 2;
 
 /**
  * Mỗi vùng code đã truy vết thành một dòng: vị trí, commit đưa vào hoặc sửa gần nhất, PR, độ tin cậy, đã deploy chưa.
@@ -9,14 +11,16 @@ const MAX_LINES = 6;
  */
 export function codeTraceLines(evidence: readonly EvidenceItem[]): string[] {
   const out: string[] = [];
+  let tickets = 0;
   for (const e of evidence) {
     if (e.type !== "source" || e.status !== "success") continue;
     const ref = /ở ref ([^\s;]+ \([\d-]+\))/.exec(e.provenance)?.[1];
     for (const block of e.excerpt.split(/\n\n+/)) {
       const since = /^Có từ bản: (\S+) \(([\d-]+)/m.exec(block);
-      const from = since ? `; có từ ${since[1]} (${since[2]})` : "";
+      const from = since ? `; có từ ${since[1]} (${since[2]})` : /^Có từ bản: chưa/m.test(block) ? "; chưa có trong bản phát hành nào" : "";
       const ticket = /^Ticket (\d+) — (.+)$/m.exec(block);
       if (ticket && block.startsWith("Ticket ")) {
+        if (++tickets > MAX_TICKET_LINES) continue;
         out.push(`ticket ${ticket[1]} (${e.source.replace(/^repo:/, "")}): ${ticket[2]}${from} [${e.evidenceId}]`);
         if (out.length >= MAX_LINES) return out;
         continue;
