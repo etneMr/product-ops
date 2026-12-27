@@ -158,7 +158,7 @@ export function claudeVideoDescriber(model = "haiku", timeoutMs = 200_000): NonN
 
 /** Symptom search through `claude -p`: Read, Grep and Glob only, confined to the repository. */
 export function claudeSourceSearcher(model = process.env.SOURCE_SEARCH_MODEL || "sonnet", timeoutMs = 300_000): SymptomSearch {
-  return async (repo, brief) => {
+  return async (repo, brief, remainingMs = timeoutMs) => {
     const env: NodeJS.ProcessEnv = {};
     for (const [k, v] of Object.entries(process.env)) if (!/^(ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDECODE$)/.test(k)) env[k] = v;
     const out = await runCli({
@@ -168,7 +168,8 @@ export function claudeSourceSearcher(model = process.env.SOURCE_SEARCH_MODEL || 
       input: brief,
       cwd: repo.path,
       env,
-      timeoutMs,
+      // Hết giờ của nhánh thì dừng luôn tiến trình, không để nó đọc tiếp mà kết quả bị bỏ.
+      timeoutMs: Math.min(timeoutMs, remainingMs),
     });
     const parsed = JSON.parse(out) as { is_error?: boolean; result?: string };
     if (parsed.is_error || typeof parsed.result !== "string") throw new Error("claude báo lỗi khi tìm source");

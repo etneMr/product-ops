@@ -141,6 +141,8 @@ test("source branch: text seen only in an image, or an odd link, still sends the
   await run('hiện "Access denied page"');
   assert.equal(calls, 0);
   const code = Buffer.from(`01a25b71-0000-76b4-956e-bcb2b933d9f4|${"c".repeat(64)}`).toString("base64");
+  await run('hiện "Access denied page" ở https://app.example.com/inbox?id=5');
+  assert.equal(calls, 0, "link thường không buộc đọc code");
   await run(`hiện "Access denied page" https://widget.example.com/${code} user_id= ' '`);
   assert.equal(calls, 1);
 

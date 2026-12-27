@@ -310,8 +310,9 @@ test("the report model and the judge see the end of a long excerpt; a cut is mar
 test("minor judge remarks on a passed report reach the owner", async () => {
   const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
   const r = await reported(store, "om_1");
-  const { model, calls } = fakeModel(() => JSON.stringify(bodyOf([r.evidenceIds[0]!])), () => '{"verdict":"pass","issues":["thread không ghi vai trò của Ethan"]}');
+  const { model, calls } = fakeModel(() => JSON.stringify(bodyOf([r.evidenceIds[0]!])), () => '{"verdict":"pass","issues":["thread không ghi vai trò của Ethan","password: hunter2"]}');
   const res = await produceReport(r.incidentId, { store, model });
   assert.equal(calls.draft, 1);
   assert.ok(res.status === "ready" && res.report.missing.includes("Judge lưu ý: thread không ghi vai trò của Ethan"));
+  assert.ok(res.status === "ready" && !JSON.stringify(res.report).includes("hunter2"));
 });

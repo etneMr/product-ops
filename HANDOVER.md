@@ -399,7 +399,7 @@ Code đã đủ, nhưng chất lượng báo cáo tự động **chưa đạt**.
 
 - Model viết báo cáo và judge chỉ nhận 1.500 ký tự đầu của mỗi bằng chứng. Trên mọi lượt candidate đã lưu, 75/145 bằng chứng bị cắt, mất 32% số ký tự. Giờ là 6.000 và chỗ cắt được ghi rõ.
 - Mốc tìm code rút từ mô tả ảnh bị ghép lệch dấu ngoặc (`, URL`, `và đóng`), nên case mũi tên cuộn chỉ grep ra file không liên quan.
-- Grep thấy chữ hiển thị là bỏ bước model đọc code. Giờ chữ chỉ có trên ảnh, hoặc link người báo đưa có điều bất thường, thì vẫn đọc code. Đổi lại, các case đó tốn thêm tối đa 3 lượt sonnet.
+- Grep thấy chữ hiển thị là bỏ bước model đọc code. Giờ chữ chỉ có trên ảnh, hoặc link người báo đưa có điều bất thường, thì vẫn đọc code. Đổi lại, các case đó tốn thêm tối đa 3 lượt sonnet. Hết giờ thì giữ phần đã tìm được và ghi repo nào chưa đọc.
 - Chọn project giờ có mô tả bản cũ, bản mới từ `repo-map.json`.
 - Judge chỉ bắt viết lại khi vấn đề làm hiểu sai nguyên nhân, tình trạng, project hoặc việc cần làm. Góp ý nhỏ đi kèm báo cáo. Vẫn chặn khi còn vấn đề đáng kể sau một lần viết lại.
 

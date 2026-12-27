@@ -16,6 +16,8 @@ const MAX_MODEL_SEARCHES = 3;
 const SEARCH_BUDGET_MS = 90_000;
 /** Dưới giới hạn 120 giây của nhánh: quá giới hạn đó thì mất cả bằng chứng đã tìm được. */
 const SEARCH_DEADLINE_MS = 110_000;
+/** Còn ít hơn chừng này thì không mở thêm repo: không kịp đọc mà vẫn tốn hạn mức. */
+const MIN_SEARCH_MS = 15_000;
 const WINDOW = 10;
 const EXT = "(?:tsx?|jsx?|mjs|cjs|vue|py|go|java|kt|rb|php)";
 
@@ -64,7 +66,8 @@ export function sourceBranch(deps: SourceDeps): Branch {
   return {
     id: "source",
     async run({ messages, project, evidence }): Promise<Finding[]> {
-      const branchStartedAt = Date.now();
+      const deadline = Date.now() + (deps.searchDeadlineMs ?? SEARCH_DEADLINE_MS);
+      const minSearch = Math.min(MIN_SEARCH_MS, (deps.searchDeadlineMs ?? SEARCH_DEADLINE_MS) / 2);
       // Without a project only the repo map can say where to look.
       if (!project && !(deps.pickRepos && deps.search)) return [];
       const repo = project ? await deps.repoPath(project) : undefined;
@@ -101,16 +104,16 @@ export function sourceBranch(deps: SourceDeps): Branch {
         // Chữ hiển thị chỉ nói màn hình nào, không nói vì sao. Mã lỗi, route, khóa, symbol, hoặc câu lỗi chính người báo trích
         // thì đủ chỉ ra chỗ xử lý; chữ chỉ có trên ảnh, hoặc link người báo đưa có điều bất thường, thì vẫn phải đọc code.
         const quotedByReporter = new Set(extractNeedles(live.map((m) => m.content)).map((n) => n.value));
-        const oddLink = linkShapes(messages).length > 0;
-        const settles = (hits: readonly NeedleHit[]) => hits.some((h) => h.needle.kind !== "message") || (!oddLink && hits.some((h) => quotedByReporter.has(h.needle.value)));
+        const oddLink = linkShapes(messages).some((l) => l.odd);
+        const settles = (hits: readonly NeedleHit[]) => !oddLink && hits.some((h) => h.needle.kind !== "message" || quotedByReporter.has(h.needle.value));
         const reportedAt = live.map((m) => new Date(m.createdAt)).filter((d) => !Number.isNaN(d.getTime())).sort((a, b) => a.getTime() - b.getTime())[0];
         if (deps.repoByName) {
           const chain = await routeChain(deps.repoByName, pinned, needles.filter((n) => n.kind === "route").slice(0, 2).map((n) => n.value), reportedAt).catch(() => undefined);
           if (chain) out.push(chain);
         }
         for (const candidate of repos) {
-          if (Date.now() - searchStartedAt >= SEARCH_BUDGET_MS) {
-            failures.push(`hết ngân sách ${SEARCH_BUDGET_MS / 1_000}s trước ${candidate.id}`);
+          if (Date.now() - searchStartedAt >= SEARCH_BUDGET_MS || deadline - Date.now() < minSearch) {
+            failures.push(`hết ngân sách thời gian trước ${candidate.id}`);
             break;
           }
           try {
@@ -134,8 +137,13 @@ export function sourceBranch(deps: SourceDeps): Branch {
               failures.push(`${r.id}: bỏ model fallback vì đã dùng ${MAX_MODEL_SEARCHES} lượt`);
               continue;
             }
+            const remaining = deadline - Date.now();
+            if (remaining < minSearch) {
+              failures.push(`${r.id}: không đủ thời gian đọc code`);
+              continue;
+            }
             modelSearches += 1;
-            const raw = sanitizeSearchAnswer(await within(deps.search(r, searchBrief(messages, evidence ?? [], r)), branchStartedAt + (deps.searchDeadlineMs ?? SEARCH_DEADLINE_MS) - Date.now()), r);
+            const raw = sanitizeSearchAnswer(await within(deps.search(r, searchBrief(messages, evidence ?? [], r), remaining), remaining), r);
             const commits = await verifyCommits(raw.text, r.path).catch(() => ({ text: raw.text, missing: [] as string[] }));
             const answer = { text: commits.text, missing: raw.missing };
             if (!answer.text.trim()) continue;

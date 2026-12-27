@@ -3,12 +3,18 @@ import type { IncidentStore } from "../incident-store";
 import { codeTraceLines } from "../source-trace/report";
 import { draftReport, judgeReport } from "./draft";
 import { gateReport } from "./claim-gate";
+import { sanitizeOutbound } from "./render";
 import type { ReportModel } from "./types";
 
 export type ProduceResult =
   | { status: "ready"; report: PersonalReport; created: boolean }
   | { status: "blocked"; reasons: string[] }
   | { status: "skipped"; reason: string };
+
+/** Tối đa hai góp ý, ngắn để không đẩy phần còn thiếu ra ngoài, và lọc như mọi chữ gửi đi vì gate đã chạy trước đó. */
+function remarks(issues: readonly string[]): string[] {
+  return issues.map((issue) => sanitizeOutbound(issue).trim()).filter(Boolean).slice(0, 2).map((issue) => `Judge lưu ý: ${issue.length > 160 ? `${issue.slice(0, 159)}…` : issue}`);
+}
 
 /**
  * evidence -> draft -> claim gate -> judge (one revision) -> saved report.
@@ -56,8 +62,8 @@ export async function produceReport(incidentId: string, deps: { store: IncidentS
         investigationVersion: Math.max(1, incident.investigationVersion),
         summary: gated.body.summary,
         facts: gated.body.facts,
-        // Judge cho qua nhưng còn góp ý nhỏ: tối đa hai, đứng đầu mục để không bị cắt khi gửi.
-        missing: [...verdict.issues.slice(0, 2).map((issue) => `Judge lưu ý: ${issue}`), ...gated.body.missing],
+        // Judge cho qua nhưng còn góp ý nhỏ: đứng đầu mục để không bị cắt khi gửi.
+        missing: [...remarks(verdict.issues), ...gated.body.missing],
         hypotheses: gated.body.hypotheses,
         codeAreas: gated.body.codeAreas,
         codeTrace: codeTraceLines(list),

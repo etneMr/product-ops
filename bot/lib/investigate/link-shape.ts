@@ -5,7 +5,8 @@ import type { IncomingMessage } from "../contracts";
  * the host of a link, so a broken path, a missing `?` or a template left next to the link would be lost to every
  * later step. The host states the shape; what it means is for the report model.
  */
-export type LinkShape = { text: string; ids: string[] };
+/** `odd`: có chữ dán thừa quanh link hoặc tham số trống. Link thường có mã hay tham số đủ giá trị thì không. */
+export type LinkShape = { text: string; ids: string[]; odd: boolean };
 
 const URL_RE = /https?:\/\/[^\s)>\]"<]+/g;
 /** Work tools: their links are references, not input to the product. */
@@ -51,6 +52,7 @@ function describe(url: string, after: string): LinkShape | undefined {
   if (TOOL_HOST.test(parsed.host)) return undefined;
   const ids: string[] = [];
   let odd = false;
+  let pasted = false;
   const path = parsed.pathname.split("/").filter(Boolean).map((raw) => {
     let segment = raw;
     try {
@@ -60,6 +62,7 @@ function describe(url: string, after: string): LinkShape | undefined {
     const [, code = segment, extra = ""] = CODE.exec(segment) ?? [];
     const inner = code.length >= OPAQUE ? decoded(code) : undefined;
     if (inner) ids.push(...(inner.match(UUID) ?? []));
+    if (extra) pasted = true;
     if (inner || extra || segment.length >= OPAQUE) odd = true;
     const shown = inner ? `<mã base64 ${code.length} ký tự, giải mã: ${mask(inner)}>` : mask(code);
     return extra ? `${shown} rồi dính thêm chữ trong đường dẫn: ${loose(extra)}` : shown;
@@ -74,7 +77,7 @@ function describe(url: string, after: string): LinkShape | undefined {
     // Không có dấu ? thì trình duyệt coi mọi thứ sau tên miền là đường dẫn, nên đoạn dán thừa làm hỏng chính mã trong link.
     ...(rest && !url.includes("?") && !/^[ \t]*\?/.test(rest) ? ["nếu nơi nhúng dán cả đoạn đó liền sau link thì nó thành một phần của đường dẫn, không phải tham số, và mã trong đường dẫn bị đọc sai"] : []),
   ].join("; ");
-  return { text, ids: [...new Set(ids.map((id) => id.toLowerCase()))] };
+  return { text, ids: [...new Set(ids.map((id) => id.toLowerCase()))], odd: pasted || rest !== undefined || [...parsed.searchParams].some(([, v]) => v.replace(/['"\s]/g, "") === "") };
 }
 
 export function linkShapes(messages: readonly IncomingMessage[], max = 3): LinkShape[] {

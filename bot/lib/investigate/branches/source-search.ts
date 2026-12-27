@@ -8,7 +8,7 @@ import { redactSecrets, stripRich } from "../redact";
 export type SearchRepo = { id: string; path: string; about?: string; ref?: string };
 
 /** Read-only search of one repository for the code behind a symptom. Returns plain text. */
-export type SymptomSearch = (repo: SearchRepo, brief: string) => Promise<string>;
+export type SymptomSearch = (repo: SearchRepo, brief: string, timeoutMs?: number) => Promise<string>;
 
 const THREAD_CAP = 3_500;
 const EVIDENCE_CAP = 1_800;

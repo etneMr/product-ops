@@ -18,6 +18,20 @@ Dành cho phiên Claude Code chạy trực tiếp trên máy Mac của owner, tr
 
 Không sửa file trong worktree khi cổng đang chạy.
 
+## Sau khi cổng đạt: đo chất lượng báo cáo
+
+Các sửa đổi ngày 2026-12-27 (HANDOVER §7b) chưa đo bằng model thật. Lệnh chỉ đọc Lark, không gửi. Worktree cần cấu hình model và danh mục project của checkout chính:
+
+```bash
+cp ~/Projects/product-ops/bot/subagents/classify/model.dev.local.json bot/subagents/classify/
+npm run candidate -- --chat oc_49e1caa66324d8c6409364da78a3110c \
+  --expect-file cases/candidate/expected.md --repeat 2 \
+  --only om_x100b7d0219d454b0fe79193c9f8b020,om_local_draft_switch,om_local_assign_blank,om_local_widget_access_denied \
+  --state ~/Projects/product-ops/.agent-serve/terminal-gate/kv.json
+```
+
+So với mốc 2026-12-26: nguyên nhân 0 đúng, 5 một phần, 3 sai; 3/8 báo cáo bị chặn. Ghi cả hai bảng, kể cả khi kém đi. Không sửa `expected.md`.
+
 ## Được tự làm
 
 Cài thư viện theo lockfile, sửa prompt, skill, code, test trong repo này, commit trên nhánh này.
@@ -36,6 +50,6 @@ Khi dừng sớm, ghi tuyến nào đạt, tuyến nào chưa, vì sao, và đư
 
 ## Đã biết
 
-- Trên Linux bốn lệnh kiểm tra đã exit 0 (309/309 test). Chưa tuyến nào chạy với model thật.
+- Trên Linux bốn lệnh kiểm tra đã exit 0 (316/316 test). Chưa tuyến nào chạy với model thật.
 - `intake/clarify-asks-prd` giả định chưa có PRD. Kho PRD đang bật và tìm thấy đoạn về nhãn thì case có thể hỏng vì lý do đó: nêu bằng chứng, không tự nới.
 - `check-bug-widget-link` tự lặp 2 lần, nên 3 lần của cổng là 6 lượt thật.
