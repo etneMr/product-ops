@@ -3,10 +3,11 @@ import path from "node:path";
 import { extractNeedles } from "../../source-trace/fingerprint";
 import { runGit } from "../../source-trace/git";
 import { formatHistory, traceRegion, verifyCommits } from "../../source-trace/history";
-import { formatHits, grepNeedles } from "../../source-trace/locate";
+import { formatHits, grepNeedles, type NeedleHit } from "../../source-trace/locate";
 import { formatHops, traceRoute } from "../../source-trace/route";
 import type { EvidenceItem, IncomingMessage } from "../../contracts";
 import type { Branch, Finding } from "../branch";
+import { linkShapes } from "../link-shape";
 import { searchBrief, sanitizeSearchAnswer, type SearchRepo, type SymptomSearch } from "./source-search";
 
 const MAX_ANCHORS = 3;
@@ -92,6 +93,11 @@ export function sourceBranch(deps: SourceDeps): Branch {
         let modelSearches = 0;
         const live = messages.filter((m) => !m.deleted);
         const needles = extractNeedles([...live.map((m) => m.content), ...(evidence ?? []).filter((e) => e.type !== "source" && (e.status === "success" || e.status === "conflict")).map((e) => e.excerpt)]);
+        // Chữ hiển thị chỉ nói màn hình nào, không nói vì sao. Mã lỗi, route, khóa, symbol, hoặc câu lỗi chính người báo trích
+        // thì đủ chỉ ra chỗ xử lý; chữ chỉ có trên ảnh, hoặc link người báo đưa có điều bất thường, thì vẫn phải đọc code.
+        const quotedByReporter = new Set(extractNeedles(live.map((m) => m.content)).map((n) => n.value));
+        const oddLink = linkShapes(messages).length > 0;
+        const settles = (hits: readonly NeedleHit[]) => hits.some((h) => h.needle.kind !== "message") || (!oddLink && hits.some((h) => quotedByReporter.has(h.needle.value)));
         const reportedAt = live.map((m) => new Date(m.createdAt)).filter((d) => !Number.isNaN(d.getTime())).sort((a, b) => a.getTime() - b.getTime())[0];
         if (deps.repoByName) {
           const chain = await routeChain(deps.repoByName, pinned, needles.filter((n) => n.kind === "route").slice(0, 2).map((n) => n.value), reportedAt).catch(() => undefined);
@@ -104,7 +110,7 @@ export function sourceBranch(deps: SourceDeps): Branch {
           }
           try {
             const r = candidate.ref ? candidate : await pinned(candidate);
-            // Bước tất định trước: git grep mốc tìm trong cây đã ghim, rồi lịch sử git của vùng tìm được. Có kết quả thì không gọi model.
+            // Bước tất định trước: git grep mốc tìm trong cây đã ghim, rồi lịch sử git của vùng tìm được. Mốc đủ mạnh (`settles`) thì không gọi model.
             const found = needles.length ? await grepNeedles(r.path, needles).catch(() => undefined) : undefined;
             if (found && found.hits.length > 0) {
               const top = found.hits.filter((h) => !/\.(?:json|ya?ml|po|md)$/i.test(h.file)).slice(0, 2);
@@ -117,7 +123,7 @@ export function sourceBranch(deps: SourceDeps): Branch {
                 freshness: "live",
                 status: "success",
               });
-              continue;
+              if (settles(found.hits)) continue;
             }
             if (modelSearches >= MAX_MODEL_SEARCHES) {
               failures.push(`${r.id}: bỏ model fallback vì đã dùng ${MAX_MODEL_SEARCHES} lượt`);

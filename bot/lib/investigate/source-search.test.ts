@@ -123,3 +123,24 @@ test("the search brief describes an odd link instead of dropping it, and never s
   assert.ok(!brief.includes(code) && !brief.includes("c".repeat(30)));
   assert.ok(!searchBrief([msg("xem https://a.example.com/docs/page")], [], { id: "fe", path: "/x" }).includes("<<<LINK"));
 });
+
+test("source branch: text seen only in an image, or an odd link, still sends the search to the model; a quoted error does not", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const dir = repo();
+  writeFileSync(path.join(dir, "src/ui.ts"), 'export const label = "Write a message";\nexport const denied = "Access denied page";\n');
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  execFileSync("git", ["add", "."], { cwd: dir });
+  let calls = 0;
+  const run = (content: string, evidence: EvidenceItem[] = []) => {
+    calls = 0;
+    return runBranch({ branch: sourceBranch({ repoPath: async () => dir, locate: async () => [], search: async () => (calls++, "Vùng code: src/mask.ts:1") }), incident, messages: [msg(content)], project: "p1", evidence, now: NOW });
+  };
+  const fromImage = await run("nút cuộn không ẩn", [ev("image", 'ô nhập "Write a message"')]);
+  assert.equal(calls, 1);
+  assert.deepEqual(fromImage.map((e) => e.status), ["success", "success"], "giữ cả kết quả grep lẫn kết quả đọc code");
+  await run('hiện "Access denied page"');
+  assert.equal(calls, 0);
+  const code = Buffer.from(`01a25b71-0000-76b4-956e-bcb2b933d9f4|${"c".repeat(64)}`).toString("base64");
+  await run(`hiện "Access denied page" https://widget.example.com/${code} user_id= ' '`);
+  assert.equal(calls, 1);
+});

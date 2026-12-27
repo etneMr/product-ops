@@ -71,6 +71,8 @@ function describe(url: string, after: string): LinkShape | undefined {
     `${parsed.host}/${path.join("/")}`,
     params.length ? `tham số sau dấu ?: ${params.join(", ")}` : url.includes("?") ? "có dấu ? nhưng không có tham số" : "không có dấu ?, nên link không mang tham số nào",
     ...(rest ? [`ngay sau link còn chữ nằm ngoài link: ${loose(rest)}`] : []),
+    // Không có dấu ? thì trình duyệt coi mọi thứ sau tên miền là đường dẫn, nên đoạn dán thừa làm hỏng chính mã trong link.
+    ...(rest && !url.includes("?") && !/^[ \t]*\?/.test(rest) ? ["nếu nơi nhúng dán cả đoạn đó liền sau link thì nó thành một phần của đường dẫn, không phải tham số, và mã trong đường dẫn bị đọc sai"] : []),
   ].join("; ");
   return { text, ids: [...new Set(ids.map((id) => id.toLowerCase()))] };
 }

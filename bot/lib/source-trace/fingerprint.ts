@@ -31,8 +31,14 @@ export function extractNeedles(texts: readonly string[]): Needle[] {
     for (const m of text.matchAll(/\b[A-Z][A-Z0-9]+(?:_[A-Z0-9]+){2,}\b/g)) add("code", m[0]); // hằng/enum kiểu ERR_FOO_BAR, CONV_NOT_FOUND
     for (const m of text.matchAll(/\b(?:GET|POST|PUT|PATCH|DELETE)\s+(\/[\w\-./{}:]+)/g)) add("route", normRoute(m[1]!));
     for (const m of text.matchAll(/(?<![\w])(\/(?:cs|passport|helpcenter|billing)\/v\d+\/[\w\-./{}:]+)/g)) add("route", normRoute(m[1]!));
-    for (const m of text.matchAll(/["“「]([^"”」\n]{6,120})["”」]/g)) add("message", m[1]!);
-    for (const m of text.matchAll(/['‘]([^'’\n]{10,120})['’]/g)) if (/\s/.test(m[1]!)) add("message", m[1]!);
+    // Lấy trọn từng cặp ngoặc rồi mới xét độ dài. Lọc độ dài ngay trong mẫu thì một chuỗi ngắn ("10:57") bị bỏ qua, và dấu
+    // đóng của nó ghép với dấu mở của chuỗi sau thành mốc rác như `, URL`.
+    for (const m of text.matchAll(/"([^"\n]*)"|“([^“”\n]*)”|「([^「」\n]*)」/g)) {
+      const quoted = m[1] ?? m[2] ?? m[3] ?? "";
+      if (quoted.length >= 6 && quoted.length <= 120 && /^[\p{L}\p{N}\p{Extended_Pictographic}[]/u.test(quoted) && /\p{L}{2}/u.test(quoted)) add("message", quoted);
+    }
+    // Dấu nháy đơn trong từ (visitor's, don't) không phải ngoặc trích.
+    for (const m of text.matchAll(/(?<![\p{L}\p{N}])['‘]([\p{L}\p{N}][^'’\n]{8,118}\S)['’](?![\p{L}\p{N}])/gu)) if (/\s/.test(m[1]!)) add("message", m[1]!);
     for (const m of text.matchAll(/(?<![\w./@-])([a-z][a-z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*){2,})(?![\w(/-])/g)) {
       const v = m[1]!;
       if (!FILE_EXT.test(v) && !TLD.test(v) && !/^(?:www|http|https)\./.test(v) && !/^(?:window|document|console|process|this|e|err|res|req|ctx)\./.test(v)) add("i18n", v);
