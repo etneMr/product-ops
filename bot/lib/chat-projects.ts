@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 const FILE = new URL("../../chat-projects.json", import.meta.url);
+const REPO_MAP = new URL("../../repo-map.json", import.meta.url);
 
 export type ChatProjectEntry = { project: string; hint?: string };
 export type ChatProjectMap = Readonly<Record<string, readonly ChatProjectEntry[]>>;
@@ -39,14 +40,26 @@ export function projectsForChat<T extends { id: string; name?: string }>(all: re
   return picked.length > 0 ? picked : [...all];
 }
 
+/** `repo-map.json`: tên thư mục repo -> mô tả, gồm đó là bản cũ hay bản mới. Không đọc được thì không có mô tả. */
+export function repoDescriptions(file: URL | string = REPO_MAP): ReadonlyMap<string, string> {
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { repos?: { path?: unknown; about?: unknown }[] };
+    return new Map((raw.repos ?? []).flatMap((r) => (typeof r.path === "string" && typeof r.about === "string" ? [[r.path.split("/").at(-1)!.toLowerCase(), r.about] as const] : [])));
+  } catch {
+    return new Map();
+  }
+}
+
 /**
  * Projects the collected evidence may resolve to: the chat's own list, or the whole catalog when the chat has none.
  * A description written for one chat still says what the project is, so it is used everywhere.
+ * The repo map adds which generation of the product it is; without that a report about "the new version" cannot be placed.
  */
-export function projectChoices<T extends { id: string; name?: string }>(all: readonly T[], chatId: string, map: ChatProjectMap = loadChatProjects()): (T & { name: string; hint?: string })[] {
+export function projectChoices<T extends { id: string; name?: string }>(all: readonly T[], chatId: string, map: ChatProjectMap = loadChatProjects(), about: ReadonlyMap<string, string> = repoDescriptions()): (T & { name: string; hint?: string })[] {
   const hints = new Map(Object.values(map).flat().flatMap((e) => (e.hint ? [[e.project.toLowerCase(), e.hint] as const] : [])));
   return projectsForChat(all, chatId, map).map((p) => {
-    const hint = p.hint ?? hints.get((p.name ?? p.id).toLowerCase()) ?? hints.get(p.id.toLowerCase());
+    const key = (p.name ?? p.id).toLowerCase();
+    const hint = [about.get(key), p.hint ?? hints.get(key) ?? hints.get(p.id.toLowerCase())].filter(Boolean).join(" ");
     return { ...p, name: p.name ?? p.id, ...(hint ? { hint } : {}) };
   });
 }
