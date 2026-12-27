@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import type { EvidenceItem, Incident, IncomingMessage } from "../contracts";
 import { runBranch } from "./branch";
-import { gitLocator, sourceBranch } from "./branches/source";
+import { citedRegions, gitLocator, sourceBranch, ticketIds } from "./branches/source";
 import { searchBrief, verifyPaths } from "./branches/source-search";
 import { planBranches } from "./plan";
 
@@ -146,9 +146,34 @@ test("source branch: text seen only in an image, or an odd link, still sends the
   await run(`hiện "Access denied page" https://widget.example.com/${code} user_id= ' '`);
   assert.equal(calls, 1);
 
+  writeFileSync(path.join(dir, "notes.md"), "Nút “Scroll to latest message” nằm ở đáy khung chat\n");
+  execFileSync("git", ["add", "."], { cwd: dir });
+  await run('nút "Scroll to latest message" không ẩn');
+  assert.equal(calls, 1, "chữ chỉ có trong tài liệu thì vẫn đọc code");
+
   // Đọc code quá giờ hoặc lỗi thì vẫn giữ kết quả grep, và nói phần nào chưa đọc.
   const slow = await runBranch({ branch: sourceBranch({ repoPath: async () => dir, locate: async () => [], searchDeadlineMs: 200, search: () => new Promise(() => undefined) }), incident, messages: [msg("nút cuộn không ẩn")], project: "p1", evidence: [ev("image", 'ô nhập "Write a message"')], now: NOW });
   assert.deepEqual(slow.map((e) => e.status), ["success"]);
   assert.match(slow[0]!.excerpt, /src\/ui\.ts:1/);
   assert.match(slow[0]!.provenance, /phần chưa đọc được: p1: hết giờ đọc code/);
+});
+
+test("source branch: a ticket in the thread leads to its commit, and code the model cites gets its git history", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const dir = repo();
+  const git = (...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" });
+  git("init", "-q");
+  git("add", ".");
+  git("commit", "-qm", "fix: mask digits\n\nMeegle 16810262");
+  let brief = "";
+  const items = await runBranch({
+    branch: sourceBranch({ repoPath: async () => dir, locate: async () => [], search: async (_r, b) => ((brief = b), "Vùng code: src/mask.ts:1 — che số") }),
+    incident, messages: [msg("số bị che, xem https://project.larksuite.com/onjs37/issue/detail/16810262")], project: "p1", now: NOW,
+  });
+  assert.equal(items.length, 2);
+  assert.match(items[0]!.excerpt, /^Ticket 16810262 — [0-9a-f]{7} .* fix: mask digits[\s\S]*File đổi: src\/mask\.ts/);
+  assert.match(brief, /<<<COMMIT\nTicket 16810262/);
+  assert.match(items[1]!.excerpt, /Lịch sử src\/mask\.ts:1\n[\s\S]*Sửa gần nhất: [0-9a-f]{7}/);
+  assert.deepEqual(ticketIds(["cid=16810262", "https://other.example.com/x/y/detail/16810262"]), []);
+  assert.deepEqual(citedRegions("src/mask.ts:1, src/mask.ts:9, src/no.ts:1, ../x/a.ts:1", dir), [{ file: "src/mask.ts", line: 1 }]);
 });

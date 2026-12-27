@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { formatHistory, inDeploy, latestRelease, parseCommits, traceRegion, verifyCommits } from "./history";
+import { formatHistory, inDeploy, latestRelease, parseCommits, ticketCommits, traceRegion, verifyCommits } from "./history";
 
 const base = { GIT_AUTHOR_NAME: "Dev A", GIT_AUTHOR_EMAIL: "a@example.com", GIT_COMMITTER_NAME: "Dev A", GIT_COMMITTER_EMAIL: "a@example.com" };
 function commit(repo: string, msg: string, date: string): string {
@@ -79,4 +79,23 @@ test("verifyCommits: hash bịa chỉ gồm chữ hex vẫn bị đánh dấu", 
   const checked = await verifyCommits("commit deadbee và abc1234", repo);
   assert.equal(checked.text, "commit [không thấy commit: deadbee] và [không thấy commit: abc1234]");
   assert.deepEqual(checked.missing, ["deadbee", "abc1234"]);
+});
+
+test("ticketCommits: commit nhắc đúng mã, bỏ file test, có bản phát hành đầu tiên và lý do; số dài hơn không khớp", async () => {
+  const { repo, c3 } = fixture();
+  const tag = (name: string, date: string) => execFileSync("git", ["-C", repo, "tag", "-a", "-m", name, name], { env: { ...process.env, ...base, GIT_COMMITTER_DATE: date } });
+  tag("release-v1.0.0", "2026-12-11T00:00:00Z");
+  writeFileSync(path.join(repo, "close.go"), "package x // giữ nháp\n");
+  writeFileSync(path.join(repo, "close_test.go"), "package x\n");
+  execFileSync("git", ["-C", repo, "add", "."]);
+  const sha = commit(repo, "fix(chat): keep draft\n\nTrước đây xóa theo thiết kế.\nCloses Meegle 16847317\n\nCo-Authored-By: X <x@example.com>", "2026-12-18T10:00:00Z");
+  tag("release-v1.1.0", "2026-12-18T12:00:00Z");
+  tag("release-v1.2.0", "2026-12-19T12:00:00Z");
+  const [hit, ...rest] = await ticketCommits(repo, "16847317");
+  assert.equal(rest.length, 0);
+  assert.deepEqual([hit!.commit.sha, hit!.files, hit!.since?.name, hit!.why], [sha, ["close.go"], "release-v1.1.0", "Trước đây xóa theo thiết kế."]);
+  assert.deepEqual(await ticketCommits(repo, "1684731"), []);
+  assert.deepEqual(await ticketCommits(repo, "--all"), []);
+  assert.equal((await traceRegion(repo, { file: "close.go", line: 1 })).since?.name, "release-v1.1.0");
+  assert.notEqual(sha, c3);
 });

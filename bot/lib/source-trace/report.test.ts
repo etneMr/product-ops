@@ -19,6 +19,12 @@ test("codeTraceLines: dòng truy vết do host dựng, không đoán khi thiếu
   assert.match(tagged[0]!, /đã deploy: no theo tag release-v1\.2\.3 \(2026-12-10\)/);
 });
 
+test("codeTraceLines: commit nhắc ticket thành một dòng riêng, kèm bản phát hành đầu tiên", () => {
+  const [line, ...rest] = codeTraceLines([ev({ source: "repo:wellytalk-monorepo", excerpt: "Ticket 16810262 — 38f06b1 2026-12-16 fix(widget): button — Dev\nCó từ bản: release-v1.4.4 (2026-12-16; suy từ tag trên máy)\nFile đổi: a.ts" })]);
+  assert.equal(line, "ticket 16810262 (wellytalk-monorepo): 38f06b1 2026-12-16 fix(widget): button — Dev; có từ release-v1.4.4 (2026-12-16) [e1]");
+  assert.equal(rest.length, 0);
+});
+
 test("renderReport: có mục Truy vết code khi có codeTrace, không thì bỏ", () => {
   const base = { schemaVersion: 1, incidentId: "i1", reportVersion: 1, investigationVersion: 1, summary: "s", facts: [], missing: [], hypotheses: [], codeAreas: [], nextAction: "n", approvalActions: [], refs: { chatIds: [], threadIds: [], rootMessageIds: [], messageIds: [] }, contentHash: "h", createdAt: "2026-12-17T00:00:00.000Z" } as unknown as PersonalReport;
   const inc = { incidentId: "i1", project: { status: "resolved", project: "p" } } as never;
