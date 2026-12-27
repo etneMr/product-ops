@@ -5,7 +5,8 @@ import { hashOf } from "../idempotency";
 import { redactSecrets, stripRich } from "../investigate/redact";
 import { JudgeVerdict, ReportBody, ReportError, type ReportModel } from "./types";
 
-const EXCERPT_CAP = 1_500;
+/** Mỗi nhánh đã tự giới hạn đoạn trích khi lưu (tối đa 6.000, nhánh lark). Cắt ngắn hơn ở đây thì model viết và judge mất phần cuối: kết quả mới nhất của thread, mục "Chưa xác minh" của source. */
+export const EXCERPT_CAP = 6_000;
 
 export const reportBrief = () => readFileSync(new URL("./report-brief.md", import.meta.url), "utf8");
 export const judgeBrief = () => readFileSync(new URL("./judge-brief.md", import.meta.url), "utf8");
@@ -13,7 +14,10 @@ export const judgeBrief = () => readFileSync(new URL("./judge-brief.md", import.
 /** Evidence goes between two lines holding a batch-specific token; text containing the token is cut. */
 export function evidenceBlock(incident: Incident, evidence: readonly EvidenceItem[]): string {
   const token = `DATA-${hashOf({ id: incident.incidentId, e: incident.evidenceIds }, 12)}`;
-  const clean = (t: string) => redactSecrets(stripRich(t)).split(token).join("").slice(0, EXCERPT_CAP);
+  const clean = (t: string) => {
+    const text = redactSecrets(stripRich(t)).split(token).join("");
+    return text.length <= EXCERPT_CAP ? text : `${text.slice(0, EXCERPT_CAP)}\n…(đã cắt ${text.length - EXCERPT_CAP} ký tự)`;
+  };
   return [
     `incident: ${incident.incidentId}`,
     `project: ${incident.project.status === "resolved" ? incident.project.project : "chưa xác định"}`,

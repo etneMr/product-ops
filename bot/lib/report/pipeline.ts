@@ -56,7 +56,8 @@ export async function produceReport(incidentId: string, deps: { store: IncidentS
         investigationVersion: Math.max(1, incident.investigationVersion),
         summary: gated.body.summary,
         facts: gated.body.facts,
-        missing: gated.body.missing,
+        // Judge cho qua nhưng còn góp ý nhỏ: tối đa hai, đứng đầu mục để không bị cắt khi gửi.
+        missing: [...verdict.issues.slice(0, 2).map((issue) => `Judge lưu ý: ${issue}`), ...gated.body.missing],
         hypotheses: gated.body.hypotheses,
         codeAreas: gated.body.codeAreas,
         codeTrace: codeTraceLines(list),
