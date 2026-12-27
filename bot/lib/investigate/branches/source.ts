@@ -14,6 +14,8 @@ const MAX_ANCHORS = 3;
 const MAX_HITS = 3;
 const MAX_MODEL_SEARCHES = 3;
 const SEARCH_BUDGET_MS = 90_000;
+/** Dưới giới hạn 120 giây của nhánh: quá giới hạn đó thì mất cả bằng chứng đã tìm được. */
+const SEARCH_DEADLINE_MS = 110_000;
 const WINDOW = 10;
 const EXT = "(?:tsx?|jsx?|mjs|cjs|vue|py|go|java|kt|rb|php)";
 
@@ -27,6 +29,8 @@ export type SourceDeps = {
   locate: SourceLocator;
   /** Symptom search for threads without a stack frame or path. Absent = anchors only. */
   search?: SymptomSearch;
+  /** Tổng thời gian cho mọi lượt đọc code, mặc định 110 giây. */
+  searchDeadlineMs?: number;
   /** Other repositories searched with the project's own one (for example the backend). */
   extraRepos?: () => Promise<SearchRepo[]>;
   /** Repositories chosen for this symptom (repo map). A non-empty answer replaces the project's own and extra ones. */
@@ -60,6 +64,7 @@ export function sourceBranch(deps: SourceDeps): Branch {
   return {
     id: "source",
     async run({ messages, project, evidence }): Promise<Finding[]> {
+      const branchStartedAt = Date.now();
       // Without a project only the repo map can say where to look.
       if (!project && !(deps.pickRepos && deps.search)) return [];
       const repo = project ? await deps.repoPath(project) : undefined;
@@ -130,7 +135,7 @@ export function sourceBranch(deps: SourceDeps): Branch {
               continue;
             }
             modelSearches += 1;
-            const raw = sanitizeSearchAnswer(await deps.search(r, searchBrief(messages, evidence ?? [], r)), r);
+            const raw = sanitizeSearchAnswer(await within(deps.search(r, searchBrief(messages, evidence ?? [], r)), branchStartedAt + (deps.searchDeadlineMs ?? SEARCH_DEADLINE_MS) - Date.now()), r);
             const commits = await verifyCommits(raw.text, r.path).catch(() => ({ text: raw.text, missing: [] as string[] }));
             const answer = { text: commits.text, missing: raw.missing };
             if (!answer.text.trim()) continue;
@@ -147,10 +152,21 @@ export function sourceBranch(deps: SourceDeps): Branch {
           }
         }
         if (out.length === 0 && failures.length > 0) throw new Error(`tìm source theo triệu chứng lỗi (${failures.join("; ")})`);
+        const last = out.at(-1);
+        if (last && failures.length > 0) last.provenance = `${last.provenance}; phần chưa đọc được: ${failures.join("; ")}`;
       }
       return out;
     },
   };
+}
+
+async function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("hết giờ đọc code")), Math.max(0, ms)); })]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** URL trong thread → proto-repo → handler → RPC kế (tối đa 3 nhảy), kèm lịch sử git của từng handler. Không có route hoặc không thấy trong proto thì không có finding. */
