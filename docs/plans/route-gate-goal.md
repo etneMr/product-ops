@@ -50,6 +50,6 @@ Khi dừng sớm, ghi tuyến nào đạt, tuyến nào chưa, vì sao, và đư
 
 ## Đã biết
 
-- Trên Linux bốn lệnh kiểm tra đã exit 0 (316/316 test). Chưa tuyến nào chạy với model thật.
+- Trên Linux bốn lệnh kiểm tra đã exit 0 (320/320 test). Chưa tuyến nào chạy với model thật.
 - `intake/clarify-asks-prd` giả định chưa có PRD. Kho PRD đang bật và tìm thấy đoạn về nhãn thì case có thể hỏng vì lý do đó: nêu bằng chứng, không tự nới.
 - `check-bug-widget-link` tự lặp 2 lần, nên 3 lần của cổng là 6 lượt thật.

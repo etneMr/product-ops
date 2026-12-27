@@ -17,7 +17,7 @@ export function codeTraceLines(evidence: readonly EvidenceItem[]): string[] {
     const ref = /ở ref ([^\s;]+ \([\d-]+\))/.exec(e.provenance)?.[1];
     for (const block of e.excerpt.split(/\n\n+/)) {
       const since = /^Có từ bản: (\S+) \(([\d-]+)/m.exec(block);
-      const from = since ? `; có từ ${since[1]} (${since[2]})` : /^Có từ bản: chưa/m.test(block) ? "; chưa có trong bản phát hành nào" : "";
+      const from = since ? `; có từ ${since[1]} (${since[2]})` : /^Có từ bản: chưa/m.test(block) ? "; chưa thấy trong tag phát hành nào trên máy" : "";
       const ticket = /^Ticket (\d+) — (.+)$/m.exec(block);
       if (ticket && block.startsWith("Ticket ")) {
         if (++tickets > MAX_TICKET_LINES) continue;
