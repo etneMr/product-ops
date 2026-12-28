@@ -8,7 +8,7 @@ export type GrepResult = { hits: NeedleHit[]; ambiguous: string[]; truncated: bo
 
 const EXCLUDE = [":(exclude)node_modules", ":(exclude)vendor", ":(exclude)*.lock", ":(exclude)package-lock.json", ":(exclude)*.min.js", ":(exclude)*.map", ":(exclude)dist", ":(exclude)*.pb.go", ":(exclude)*.pb.gw.go"];
 const LOCALE = /(^|\/)(locales?|i18n|lang(?:uages?)?|translations?)\//i;
-const DATA_FILE = /\.(?:json|ya?ml|po|properties)$/i;
+const DATA_FILE = /\.(?:json|arb|ya?ml|po|properties)$/i;
 const TESTISH = /(^|\/)(__tests__|test|tests|mocks?|fixtures?|e2e)\/|\.(test|spec)\.[a-z]+$|_test\.go$/i;
 
 export type GrepOptions = { perNeedle?: number; ambiguousOver?: number; timeoutMs?: number; /** Tìm trong cây của commit/ref này thay vì working tree (benchmark, không cần checkout). */ rev?: string };
@@ -43,7 +43,7 @@ export async function grepNeedles(repoPath: string, needles: readonly Needle[], 
 }
 
 async function grep(repoPath: string, value: string, timeoutMs = 20_000, skipData = false, rev?: string): Promise<{ rows: { file: string; line: number; text: string }[]; truncated: boolean }> {
-  const exclude = skipData ? [...EXCLUDE, ":(exclude)*.json", ":(exclude)*.yaml", ":(exclude)*.yml", ":(exclude)*.po", ":(exclude)*.md"] : EXCLUDE;
+  const exclude = skipData ? [...EXCLUDE, ":(exclude)*.json", ":(exclude)*.arb", ":(exclude)*.yaml", ":(exclude)*.yml", ":(exclude)*.po", ":(exclude)*.md"] : EXCLUDE;
   let res;
   try {
     res = await runGit(repoPath, ["grep", "-n", "-I", "-F", "--no-color", "-e", value, ...(rev ? [rev] : []), "--", ".", ...exclude], { timeoutMs, maxBuffer: 1 << 20 });

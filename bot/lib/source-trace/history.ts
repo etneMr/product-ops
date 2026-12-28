@@ -12,6 +12,10 @@ export type History = {
   inDeployRef: DeployState;
   /** Tag đã so. Suy ra từ tag phát hành trên máy, không phải bằng chứng prod đang chạy bản đó. */
   release?: Release;
+  /** Tag phát hành đầu tiên chứa commit đưa vào (hoặc sửa gần nhất). null: repo có tag phát hành nhưng chưa tag nào chứa commit. */
+  since?: Release | null;
+  /** Phần thân của commit đó: lý do đổi, nếu người viết có ghi. */
+  why?: string;
   /** commit-đưa-vào: pickaxe tìm ra điểm xuất hiện; nghi-vấn: chỉ có commit đổi gần nhất/trong cửa sổ. */
   confidence: "commit-đưa-vào" | "nghi-vấn" | "không-rõ";
   notes: string[];
@@ -60,7 +64,7 @@ export async function pickaxe(repo: string, needle: string, file?: string, rev =
 /** Commit đổi file trong [until - days, until]. Cửa sổ trước lúc lỗi, không chứng minh nhân quả. */
 export async function windowCommits(repo: string, file: string, until: Date, days = 14, rev = "HEAD"): Promise<Commit[]> {
   const since = new Date(until.getTime() - days * 86_400_000);
-  const out = await runGit(repo, ["log", `--since=${since.toISOString()}`, `--until=${until.toISOString()}`, FORMAT, rev, "--", file], { timeoutMs: 30_000 });
+  const out = await runGit(repo, ["log", `--since=${since.toISOString()}`, `--until=${until.toISOString()}`, "--no-merges", FORMAT, rev, "--", file], { timeoutMs: 30_000 });
   return parseCommits(out.stdout).slice(0, MAX_WINDOW);
 }
 
@@ -87,13 +91,52 @@ export async function latestRelease(repo: string, before?: Date): Promise<Releas
   return before ? tags.find((t) => Date.parse(t.date) <= before.getTime()) : tags[0];
 }
 
+/** Tag phát hành đầu tiên chứa commit, suy từ tag trên máy. null: chưa tag nào chứa nó. undefined: repo không dùng tag phát hành, nên không biết. */
+export async function firstRelease(repo: string, sha: string): Promise<Release | null | undefined> {
+  const { stdout } = await runGit(repo, ["tag", "--list", "release-v*", "--contains", sha, "--sort=creatordate", `--format=%(refname:short)${FIELD}%(creatordate:iso-strict)`]);
+  for (const line of stdout.split("\n")) {
+    const [name, date] = line.split(FIELD);
+    if (name && date && RELEASE_TAG.test(name)) return { name, date };
+  }
+  return (await latestRelease(repo)) ? null : undefined;
+}
+
+const TRAILER = /^(?:[A-Z][\w-]*-by|See merge request|Closes (?:#|!|Meegle|https?:)|Change-Id|Merge branch).*$/gim;
+
+/** Thân commit gộp thành một dòng, bỏ trailer và dòng giống credential. */
+export async function commitBody(repo: string, sha: string, max = 400): Promise<string | undefined> {
+  const { stdout } = await runGit(repo, ["show", "-s", "--format=%b", sha]);
+  const text = redactSecrets(stdout.replace(TRAILER, "")).replace(/\s+/g, " ").trim();
+  return text === "" ? undefined : text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+export type TicketCommit = { ticket: string; commit: Commit; files: string[]; since?: Release | null; why?: string };
+
+export const TEST_FILE = /(^|\/)(__tests__|tests?|e2e|fixtures?)\/|\.(test|spec)\.[a-z]+$|_test\.(go|dart)$/i;
+const MAX_TICKET_COMMITS = 3;
+const MAX_TICKET_FILES = 10;
+
+/** Commit nhắc mã ticket trong message. Có commit thường thì bỏ merge, vì merge chỉ lặp lại chúng. */
+export async function ticketCommits(repo: string, ticket: string, rev = "HEAD"): Promise<TicketCommit[]> {
+  if (!/^\d{6,12}$/.test(ticket)) return [];
+  const find = async (kind: string) => parseCommits((await runGit(repo, ["log", "-E", `--grep=(^|[^0-9])${ticket}([^0-9]|$)`, kind, `--max-count=${MAX_TICKET_COMMITS}`, FORMAT, rev])).stdout);
+  const plain = await find("--no-merges");
+  const commits = plain.length ? plain : await find("--merges");
+  return Promise.all(commits.map(async (commit) => {
+    const files = (await runGit(repo, ["show", "-m", "--first-parent", "--name-only", "--format=", commit.sha])).stdout.split("\n").filter((f) => f && !TEST_FILE.test(f));
+    const [since, why] = await Promise.all([firstRelease(repo, commit.sha).catch(() => undefined), commitBody(repo, commit.sha).catch(() => undefined)]);
+    if (why && commit.subject.startsWith("Merge ")) return { ticket, commit: { ...commit, subject: why.slice(0, 160) }, files: files.slice(0, MAX_TICKET_FILES), ...(since === undefined ? {} : { since }) };
+    return { ticket, commit, files: files.slice(0, MAX_TICKET_FILES), ...(since === undefined ? {} : { since }), ...(why ? { why } : {}) };
+  }));
+}
+
 export type TraceInput = { file: string; line?: number; needle?: string; reportedAt?: Date; deployRef?: string; /** Commit/ref để đọc lịch sử; mặc định HEAD của cây đang đọc. */ rev?: string };
 
 export async function traceRegion(repo: string, input: TraceInput): Promise<History> {
   const notes: string[] = [];
   const result: History = { windowCommits: [], inDeployRef: "unknown", confidence: "không-rõ", notes };
   const step = async <T>(what: string, fn: () => Promise<T>): Promise<T | undefined> => {
-    try { return await fn(); } catch (error) { notes.push(`${what}: ${error instanceof Error ? error.message.split("\n")[0]!.slice(0, 120) : "lỗi"}`); return undefined; }
+    try { return await fn(); } catch (error) { notes.push(`${what}: ${error instanceof Error && !error.message.startsWith("Command failed") ? error.message.split("\n")[0]!.slice(0, 120) : "git lỗi"}`); return undefined; }
   };
 
   if (input.line) result.lastChangedBy = await step("blame", () => blameLine(repo, input.file, input.line!, input.rev));
@@ -113,28 +156,44 @@ export async function traceRegion(repo: string, input: TraceInput): Promise<Hist
   if (input.reportedAt) result.windowCommits = (await step("cửa sổ thời gian", () => windowCommits(repo, input.file, input.reportedAt!, 14, input.rev))) ?? [];
   const probe = result.introducedBy ?? result.lastChangedBy;
   if (!input.deployRef) result.release = await step("tag phát hành", () => latestRelease(repo, input.reportedAt));
+  if (probe) {
+    result.since = await step("bản phát hành đầu tiên", () => firstRelease(repo, probe.sha));
+    result.why = await step("thân commit", () => commitBody(repo, probe.sha));
+  }
   if (probe) result.inDeployRef = await inDeploy(repo, probe.sha, input.deployRef ?? result.release?.name);
   return result;
 }
 
+const c = (x: Commit) => `${x.sha7} ${x.date.slice(0, 10)} ${x.subject}${x.pr ? ` (PR ${x.pr})` : ""} — ${x.author}`;
+const sinceLine = (r: Release | null | undefined) => (r === null ? "Có từ bản: chưa bản phát hành nào trên máy chứa commit này" : r ? `Có từ bản: ${r.name} (${r.date.slice(0, 10)}; suy từ tag trên máy)` : undefined);
+const whyLine = (why: string | undefined) => (why ? `Lý do ghi trong commit: ${why}` : undefined);
+
+export function formatTicketCommit(t: TicketCommit): string {
+  return [`Ticket ${t.ticket} — ${c(t.commit)}`, sinceLine(t.since), t.files.length ? `File đổi: ${t.files.join(", ")}` : undefined, whyLine(t.why)].filter(Boolean).join("\n");
+}
+
 export function formatHistory(h: History): string {
-  const c = (x: Commit) => `${x.sha7} ${x.date.slice(0, 10)} ${x.subject}${x.pr ? ` (PR ${x.pr})` : ""} — ${x.author}`;
   return [
     `Độ tin cậy: ${h.confidence}; đã vào bản deploy: ${h.inDeployRef}${h.release ? ` (so với ${h.release.name}, ${h.release.date.slice(0, 10)}; suy từ tag trên máy, chưa chứng minh prod chạy bản này)` : ""}`,
     h.introducedBy ? `Đưa vào: ${c(h.introducedBy)}` : undefined,
     h.lastChangedBy ? `Sửa gần nhất: ${c(h.lastChangedBy)}` : undefined,
+    sinceLine(h.since),
+    whyLine(h.why),
     h.windowCommits.length ? `Đổi trong 14 ngày trước lúc báo:\n${h.windowCommits.map((x) => `  - ${c(x)}`).join("\n")}` : undefined,
     ...h.notes.map((n) => `Lưu ý: ${n}`),
   ].filter(Boolean).join("\n");
 }
 
-/** Hash trong câu trả lời của model phải là commit có thật; hash không có bị thay bằng dấu hiệu. */
+/**
+ * Hash trong câu trả lời của model phải là commit có thật; hash không có bị thay bằng dấu hiệu.
+ * Chuỗi toàn chữ số là mã hội thoại, ticket, cid: giữ nguyên, vì đó là mốc để tra log.
+ */
 export async function verifyCommits(text: string, repo: string): Promise<{ text: string; missing: string[] }> {
   const missing: string[] = [];
   const seen = new Map<string, boolean>();
   for (const m of text.matchAll(/(?<![\w/.-])([0-9a-f]{7,40})(?![\w-])/g)) {
     const h = m[1]!;
-    if (seen.has(h)) continue;
+    if (seen.has(h) || /^\d+$/.test(h)) continue;
     seen.set(h, await runGit(repo, ["cat-file", "-e", `${h}^{commit}`]).then(() => true, () => false));
   }
   const out = text.replace(/(?<![\w/.-])([0-9a-f]{7,40})(?![\w-])/g, (whole, h: string) => {

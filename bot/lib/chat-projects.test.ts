@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { projectChoices } from "./chat-projects";
+import { projectChoices, repoDescriptions } from "./chat-projects";
 import { projectResolver } from "./investigate/resolve-project";
 
 const ALL = [{ id: "p1", name: "web", keywords: ["web"] }, { id: "p2", name: "admin", keywords: ["admin"] }];
@@ -16,4 +16,12 @@ test("the resolver is given the chat of the incident, so evidence cannot pull it
   const input = (chatId: string) => ({ incident: {} as never, messages: [{ chatId, content: "x", deleted: false } as never], evidence: [] });
   assert.equal(await resolve(input("oc_other")), "p1");
   assert.equal(await resolve(input("oc_admin")), undefined);
+});
+
+test("the repo map says which generation a project is, so a report about the new version can be placed", () => {
+  const all = [{ id: "a", name: "cs-frontend", keywords: [] }, { id: "b", name: "wellytalk-monorepo", keywords: [] }];
+  const [old, current] = projectChoices(all, "oc_other", { oc_x: [{ project: "cs-frontend", hint: "Trang workbench." }] });
+  assert.match(old!.hint!, /^Bản cũ: .* Trang workbench\.$/);
+  assert.match(current!.hint!, /^Bản mới/);
+  assert.equal(repoDescriptions("/nonexistent.json").size, 0);
 });

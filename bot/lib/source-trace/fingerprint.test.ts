@@ -35,3 +35,14 @@ test("fingerprint: stack Java và Go", () => {
   const n = extractNeedles(["at com.stack.chat.ConvService.close(ConvService.java:88)", "cs-chat-rpc/internal/logic/close_logic.CloseConv(...)"]);
   assert.ok(by(n, "symbol").some((v) => v.includes("ConvService.close")));
 });
+
+test("fingerprint: chuỗi ngắn trong ngoặc không làm lệch cặp ngoặc sau, và chữ không có từ nào thì bỏ", () => {
+  // Rút gọn từ mô tả ảnh của lượt candidate 2026-12-26, nơi `, URL` và `và đóng` từng thành mốc tìm.
+  const n = by(extractNeedles(['Chrome Android, giờ "10:57", URL "localhost:8765/host.htm…", nút thu nhỏ "–" và đóng "X", bộ đếm "0/4000", nút “Bắt đầu cuộc trò chuyện”, 「回到最新消息」']), "message");
+  assert.deepEqual([...n].sort(), ["Bắt đầu cuộc trò chuyện", "localhost:8765/host.htm…", "回到最新消息"].sort());
+});
+
+test("fingerprint: dấu nháy trong từ và đoạn giữa hai giá trị trống không phải câu trích", () => {
+  assert.deepEqual(extractNeedles(["the visitor's messages and the reply box don't show up", "user_id= ' ' & user_name = ' '", `user_id = (chỉ có "' '") & user_name = (chỉ có "' '")`]), []);
+  assert.deepEqual(by(extractNeedles(["báo 'Something is really broken' khi lưu"]), "message"), ["Something is really broken"]);
+});

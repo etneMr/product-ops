@@ -269,6 +269,8 @@ test("engine chạy tách khỏi server: xong thì báo; mất giữa chừng th
   const cfg = parseConfig({ engines: { claude: { command: fake } } });
   const oldHome = process.env.HOME;
   process.env.HOME = home;
+  // Timer của watchJob đã unref() để không giữ server sống. Ở đây không còn gì khác giữ event loop trong lúc chờ job.
+  const keepAlive = setInterval(() => undefined, 1_000);
   try {
     const job: Job = {
       id: "ra_runtest1", engine: "claude", engineReason: "", mode: "fix", repoPath: work, repoName: "work", worktree: work, gitDir: path.join(work, ".git"),
@@ -295,6 +297,7 @@ test("engine chạy tách khỏi server: xong thì báo; mất giữa chừng th
     assert.equal((await loadJob("ra_runtest2"))?.status, "interrupted");
     assert.equal((await loadJob("ra_runtest2"))?.sessionId, "s-old");
   } finally {
+    clearInterval(keepAlive);
     process.env.HOME = oldHome;
   }
 });

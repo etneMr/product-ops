@@ -6,6 +6,7 @@ import { createIncidentStore, type IncidentStore } from "../incident-store";
 import { investigate } from "../investigate/coordinator";
 import { gateReport } from "./claim-gate";
 import { deliverPending, resolveOwnerOpenId, type SendFn } from "./deliver";
+import { evidenceBlock } from "./draft";
 import { produceReport } from "./pipeline";
 import { renderReport, sanitizeOutbound } from "./render";
 import type { ReportBody, ReportModel } from "./types";
@@ -295,4 +296,23 @@ test("chat-projects: hints reach the triage request for a multi-project chat", (
   const picked = projectsForChat(all, "oc_m", { oc_m: [{ project: "cs-frontend", hint: "Workbench của CS, màu hồng" }] });
   assert.equal(picked.length, 1);
   assert.match(triageRequest({ batchKey: "b" } as never, [], picked), /mô tả: Workbench của CS, màu hồng/);
+});
+
+test("the report model and the judge see the end of a long excerpt; a cut is marked", async () => {
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const incident = (await store.getIncident((await reported(store, "om_1")).incidentId))!;
+  const block = (excerpt: string) => evidenceBlock(incident, [{ ...ev("a", "success"), excerpt }]);
+  // Lượt candidate 2026-12-26: dòng "đã lên PROD" nằm ở cuối thread 2.731 ký tự và từng bị cắt ở 1.500.
+  assert.match(block(`${"x ".repeat(1_900)}bản sửa đã lên PROD`), /bản sửa đã lên PROD/);
+  assert.match(block("x ".repeat(4_000)), /đã cắt \d+ ký tự/);
+});
+
+test("minor judge remarks on a passed report reach the owner", async () => {
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const r = await reported(store, "om_1");
+  const { model, calls } = fakeModel(() => JSON.stringify(bodyOf([r.evidenceIds[0]!])), () => '{"verdict":"pass","issues":["thread không ghi vai trò của Ethan","password: hunter2"]}');
+  const res = await produceReport(r.incidentId, { store, model });
+  assert.equal(calls.draft, 1);
+  assert.ok(res.status === "ready" && res.report.missing.includes("Judge lưu ý: thread không ghi vai trò của Ethan"));
+  assert.ok(res.status === "ready" && !JSON.stringify(res.report).includes("hunter2"));
 });

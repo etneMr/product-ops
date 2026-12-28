@@ -1,20 +1,34 @@
+import { existsSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { extractNeedles } from "../../source-trace/fingerprint";
 import { runGit } from "../../source-trace/git";
-import { formatHistory, traceRegion, verifyCommits } from "../../source-trace/history";
-import { formatHits, grepNeedles } from "../../source-trace/locate";
+import { formatHistory, formatTicketCommit, ticketCommits, traceRegion, TEST_FILE, verifyCommits } from "../../source-trace/history";
+import { formatHits, grepNeedles, type NeedleHit } from "../../source-trace/locate";
 import { formatHops, traceRoute } from "../../source-trace/route";
 import type { EvidenceItem, IncomingMessage } from "../../contracts";
 import type { Branch, Finding } from "../branch";
+import { linkShapes } from "../link-shape";
 import { searchBrief, sanitizeSearchAnswer, type SearchRepo, type SymptomSearch } from "./source-search";
 
 const MAX_ANCHORS = 3;
 const MAX_HITS = 3;
 const MAX_MODEL_SEARCHES = 3;
 const SEARCH_BUDGET_MS = 90_000;
+/** Dưới giới hạn 120 giây của nhánh: quá giới hạn đó thì mất cả bằng chứng đã tìm được. */
+const SEARCH_DEADLINE_MS = 110_000;
+/** Còn ít hơn chừng này thì không mở thêm repo: không kịp đọc mà vẫn tốn hạn mức. */
+const MIN_SEARCH_MS = 15_000;
 const WINDOW = 10;
-const EXT = "(?:tsx?|jsx?|mjs|cjs|vue|py|go|java|kt|rb|php)";
+const EXT = "(?:tsx?|jsx?|mjs|cjs|vue|py|go|dart|java|kt|rb|php)";
+/** Chữ chỉ thấy trong tài liệu hay file ngôn ngữ thì chưa ra chỗ xử lý. */
+const NOT_CODE = /\.(?:json|arb|ya?ml|po|properties|md)$/i;
+const MAX_TICKETS = 2;
+const MAX_REGIONS = 2;
+/** Lịch sử git là phần thêm: chậm thì bỏ, không để mất câu trả lời đã có. */
+const HISTORY_GRACE_MS = 3_000;
+const HISTORY_MAX_MS = 10_000;
+const HISTORY_CAP = 1_000;
 
 export type Anchor = { file: string; line?: number };
 export type SourceHit = { file: string; line?: number; text: string };
@@ -26,6 +40,8 @@ export type SourceDeps = {
   locate: SourceLocator;
   /** Symptom search for threads without a stack frame or path. Absent = anchors only. */
   search?: SymptomSearch;
+  /** Tổng thời gian cho mọi lượt đọc code, mặc định 110 giây. */
+  searchDeadlineMs?: number;
   /** Other repositories searched with the project's own one (for example the backend). */
   extraRepos?: () => Promise<SearchRepo[]>;
   /** Repositories chosen for this symptom (repo map). A non-empty answer replaces the project's own and extra ones. */
@@ -55,10 +71,31 @@ export function extractAnchors(texts: readonly string[]): Anchor[] {
   return found.slice(0, MAX_ANCHORS);
 }
 
+/** Mã ticket trong link Meegle của thread và của evidence meegle. Thuần. */
+export function ticketIds(texts: readonly string[]): string[] {
+  return [...new Set(texts.flatMap((t) => [...t.matchAll(/project\.(?:larksuite|feishu)\.\w+\/[\w-]+\/\w+\/detail\/(\d{6,12})\b/g)].map((m) => m[1]!)))].slice(0, MAX_TICKETS);
+}
+
+/** Vùng code (file:dòng) mà model nêu và có thật trong repo, mỗi file một vùng, bỏ test. */
+export function citedRegions(text: string, repoPath: string): { file: string; line: number }[] {
+  const out = new Map<string, { file: string; line: number }>();
+  // Chỗ host đã đánh dấu là không có thật thì không lần theo.
+  const real = text.replace(/\[không thấy[^\]]*\]/g, " ");
+  for (const m of real.matchAll(new RegExp(`(?<![\\w./@:-])((?:[\\w@.-]+/)+[\\w@.-]+\\.${EXT}):(\\d+)`, "g"))) {
+    const file = m[1]!;
+    if (out.has(file) || file.split("/").includes("..") || TEST_FILE.test(file) || !existsSync(path.join(repoPath, file))) continue;
+    out.set(file, { file, line: Number(m[2]) });
+    if (out.size >= MAX_REGIONS) break;
+  }
+  return [...out.values()];
+}
+
 export function sourceBranch(deps: SourceDeps): Branch {
   return {
     id: "source",
     async run({ messages, project, evidence }): Promise<Finding[]> {
+      const deadline = Date.now() + (deps.searchDeadlineMs ?? SEARCH_DEADLINE_MS);
+      const minSearch = Math.min(MIN_SEARCH_MS, (deps.searchDeadlineMs ?? SEARCH_DEADLINE_MS) / 2);
       // Without a project only the repo map can say where to look.
       if (!project && !(deps.pickRepos && deps.search)) return [];
       const repo = project ? await deps.repoPath(project) : undefined;
@@ -92,22 +129,42 @@ export function sourceBranch(deps: SourceDeps): Branch {
         let modelSearches = 0;
         const live = messages.filter((m) => !m.deleted);
         const needles = extractNeedles([...live.map((m) => m.content), ...(evidence ?? []).filter((e) => e.type !== "source" && (e.status === "success" || e.status === "conflict")).map((e) => e.excerpt)]);
+        // Chữ hiển thị chỉ nói màn hình nào, không nói vì sao. Mã lỗi, route, khóa, symbol, hoặc câu lỗi chính người báo trích
+        // thì đủ chỉ ra chỗ xử lý; chữ chỉ có trên ảnh, hoặc link người báo đưa có điều bất thường, thì vẫn phải đọc code.
+        const quotedByReporter = new Set(extractNeedles(live.map((m) => m.content)).map((n) => n.value));
+        const oddLink = linkShapes(messages).some((l) => l.odd);
+        const settles = (hits: readonly NeedleHit[]) => !oddLink && hits.some((h) => h.needle.kind !== "message" || (quotedByReporter.has(h.needle.value) && !NOT_CODE.test(h.file)));
         const reportedAt = live.map((m) => new Date(m.createdAt)).filter((d) => !Number.isNaN(d.getTime())).sort((a, b) => a.getTime() - b.getTime())[0];
         if (deps.repoByName) {
           const chain = await routeChain(deps.repoByName, pinned, needles.filter((n) => n.kind === "route").slice(0, 2).map((n) => n.value), reportedAt).catch(() => undefined);
           if (chain) out.push(chain);
         }
+        const tickets = ticketIds([...live.map((m) => m.content), ...(evidence ?? []).filter((e) => e.type === "meegle").map((e) => e.source)]);
+        const extraTime = () => Math.min(HISTORY_MAX_MS, Math.max(HISTORY_GRACE_MS, deadline - Date.now()));
         for (const candidate of repos) {
-          if (Date.now() - searchStartedAt >= SEARCH_BUDGET_MS) {
-            failures.push(`hết ngân sách ${SEARCH_BUDGET_MS / 1_000}s trước ${candidate.id}`);
+          if (Date.now() - searchStartedAt >= SEARCH_BUDGET_MS || deadline - Date.now() < minSearch) {
+            failures.push(`hết ngân sách thời gian trước ${candidate.id}`);
             break;
           }
           try {
             const r = candidate.ref ? candidate : await pinned(candidate);
-            // Bước tất định trước: git grep mốc tìm trong cây đã ghim, rồi lịch sử git của vùng tìm được. Có kết quả thì không gọi model.
+            // Commit nhắc mã ticket chỉ thẳng tới chỗ đã sửa. Không thay việc đọc code: lỗi có thể còn, hoặc ticket chỉ được nhắc kèm.
+            const mentioned = tickets.length ? await within(Promise.all(tickets.map((t) => ticketCommits(r.path, t))), extraTime()).then((x) => x.flat()).catch(() => []) : [];
+            const ticketText = mentioned.map(formatTicketCommit).join("\n\n");
+            if (ticketText) {
+              out.push({
+                source: `repo:${r.id}`,
+                excerpt: ticketText.slice(0, 3_800),
+                reference: r.ref ? `${r.id}@${r.ref}` : r.path,
+                provenance: `git log do host chạy ${r.ref ? `ở ref ${r.ref}` : "trong working tree"}: commit nhắc mã ticket có trong thread; ticket có thể chỉ được nhắc kèm; chưa biết prod đang chạy bản nào`,
+                freshness: "live",
+                status: "success",
+              });
+            }
+            // Bước tất định trước: git grep mốc tìm trong cây đã ghim, rồi lịch sử git của vùng tìm được. Mốc đủ mạnh (`settles`) thì không gọi model.
             const found = needles.length ? await grepNeedles(r.path, needles).catch(() => undefined) : undefined;
             if (found && found.hits.length > 0) {
-              const top = found.hits.filter((h) => !/\.(?:json|ya?ml|po|md)$/i.test(h.file)).slice(0, 2);
+              const top = found.hits.filter((h) => !NOT_CODE.test(h.file)).slice(0, 2);
               const history = await Promise.all(top.map(async (h) => `Lịch sử ${h.file}:${h.line}\n${formatHistory(await traceRegion(r.path, { file: h.file, line: h.line, needle: h.needle.value, reportedAt }))}`));
               out.push({
                 source: `repo:${r.id}`,
@@ -117,22 +174,29 @@ export function sourceBranch(deps: SourceDeps): Branch {
                 freshness: "live",
                 status: "success",
               });
-              continue;
+              if (settles(found.hits)) continue;
             }
             if (modelSearches >= MAX_MODEL_SEARCHES) {
               failures.push(`${r.id}: bỏ model fallback vì đã dùng ${MAX_MODEL_SEARCHES} lượt`);
               continue;
             }
+            const remaining = deadline - Date.now();
+            if (remaining < minSearch) {
+              failures.push(`${r.id}: không đủ thời gian đọc code`);
+              continue;
+            }
             modelSearches += 1;
-            const raw = sanitizeSearchAnswer(await deps.search(r, searchBrief(messages, evidence ?? [], r)), r);
+            const raw = sanitizeSearchAnswer(await within(deps.search(r, searchBrief(messages, evidence ?? [], r, ticketText), remaining), remaining), r);
             const commits = await verifyCommits(raw.text, r.path).catch(() => ({ text: raw.text, missing: [] as string[] }));
             const answer = { text: commits.text, missing: raw.missing };
             if (!answer.text.trim()) continue;
+            const history = await within(Promise.all(citedRegions(answer.text, r.path).map(async (at) => `Lịch sử ${at.file}:${at.line}\n${formatHistory(await traceRegion(r.path, { ...at, reportedAt }))}`.slice(0, HISTORY_CAP))), extraTime()).catch(() => []);
             out.push({
               source: `repo:${r.id}`,
-              excerpt: answer.text,
+              // Hai tiền tố này là của khối do host dựng (source-trace/report.ts), nên chữ của model không được mở đầu bằng chúng.
+              excerpt: [answer.text.replace(/^(?=Lịch sử |Ticket )/gm, "· "), ...history].join("\n\n"),
               reference: r.ref ? `${r.id}@${r.ref}` : r.path,
-              provenance: `model đọc code read-only (Read/Grep/Glob) ${r.ref ? `ở ref ${r.ref}` : "trong working tree"} của ${r.id} theo triệu chứng trong thread; chưa chạy, chưa biết đã deploy chưa${answer.missing.length ? `; ${answer.missing.length} đường dẫn model nêu không tồn tại và đã bị đánh dấu` : ""}`,
+              provenance: `model đọc code read-only (Read/Grep/Glob) ${r.ref ? `ở ref ${r.ref}` : "trong working tree"} của ${r.id} theo triệu chứng trong thread; chưa chạy, chưa biết đã deploy chưa${history.length ? "; lịch sử do host chạy git" : ""}${answer.missing.length ? `; ${answer.missing.length} đường dẫn model nêu không tồn tại và đã bị đánh dấu` : ""}`,
               freshness: "live",
               status: "success",
             });
@@ -141,10 +205,21 @@ export function sourceBranch(deps: SourceDeps): Branch {
           }
         }
         if (out.length === 0 && failures.length > 0) throw new Error(`tìm source theo triệu chứng lỗi (${failures.join("; ")})`);
+        const last = out.at(-1);
+        if (last && failures.length > 0) last.provenance = `${last.provenance}; phần chưa đọc được: ${failures.join("; ")}`;
       }
       return out;
     },
   };
+}
+
+async function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("hết giờ đọc code")), Math.max(0, ms)); })]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** URL trong thread → proto-repo → handler → RPC kế (tối đa 3 nhảy), kèm lịch sử git của từng handler. Không có route hoặc không thấy trong proto thì không có finding. */

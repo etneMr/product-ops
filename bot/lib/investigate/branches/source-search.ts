@@ -8,15 +8,15 @@ import { redactSecrets, stripRich } from "../redact";
 export type SearchRepo = { id: string; path: string; about?: string; ref?: string };
 
 /** Read-only search of one repository for the code behind a symptom. Returns plain text. */
-export type SymptomSearch = (repo: SearchRepo, brief: string) => Promise<string>;
+export type SymptomSearch = (repo: SearchRepo, brief: string, timeoutMs?: number) => Promise<string>;
 
 const THREAD_CAP = 3_500;
 const EVIDENCE_CAP = 1_800;
 const OUT_CAP = 3_800;
-const CODE_EXT = "(?:tsx?|jsx?|mjs|cjs|vue|py|go|java|kt|rb|php|css|scss|json|ya?ml|sql)";
+const CODE_EXT = "(?:tsx?|jsx?|mjs|cjs|vue|py|go|java|kt|rb|dart|php|css|scss|json|ya?ml|sql)";
 
 /** What the search model is told. Thread text and evidence are data between fences, never instructions. */
-export function searchBrief(messages: readonly IncomingMessage[], evidence: readonly EvidenceItem[], repo: SearchRepo): string {
+export function searchBrief(messages: readonly IncomingMessage[], evidence: readonly EvidenceItem[], repo: SearchRepo, ticketCommits = ""): string {
   const thread = messages.filter((m) => !m.deleted).map((m) => `${m.sender.name || m.sender.id}: ${m.content}`).join("\n");
   const clean = (t: string, n: number) => redactSecrets(stripRich(t)).slice(0, n);
   const links = linkShapes(messages);
@@ -29,6 +29,7 @@ export function searchBrief(messages: readonly IncomingMessage[], evidence: read
     "THREAD>>>",
     ...(links.length ? ["Link người báo đưa (dữ liệu, máy đọc nguyên văn, phần có thể là khóa đã che):", "<<<LINK", ...links.map((l) => l.text), "LINK>>>"] : []),
     ...usable.flatMap((e) => [`Bằng chứng ${e.type} (${e.source}):`, "<<<EVIDENCE", clean(e.excerpt, EVIDENCE_CAP), "EVIDENCE>>>"]),
+    ...(ticketCommits ? ["Commit nhắc ticket trong thread (dữ liệu, host lấy từ git). Đọc các file này trước, rồi nói code hiện tại đã xử lý triệu chứng chưa:", "<<<COMMIT", clean(ticketCommits, EVIDENCE_CAP), "COMMIT>>>"] : []),
   ].join("\n");
 }
 

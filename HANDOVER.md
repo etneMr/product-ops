@@ -395,10 +395,20 @@ Còn mở:
 
 Code đã đủ, nhưng chất lượng báo cáo tự động **chưa đạt**. Mốc để so (2026-12-26, 4 case × 2 lần, không có Grafana): repo đúng 8/8, nguyên nhân đúng 0/8 (một phần 5, sai 3), báo cáo bị judge chặn 3/8. Chi tiết: [phase-5-prep.md §10.2](docs/plans/phase-5-prep.md).
 
+**Đã sửa 2026-12-27 trên nhánh `optimize/e2e-routes`, chưa đo lại bằng model thật** (đo: `npm run candidate -- --chat … --expect-file cases/candidate/expected.md --repeat 2`, so với mốc trên):
+
+- Model viết báo cáo và judge chỉ nhận 1.500 ký tự đầu của mỗi bằng chứng. Trên mọi lượt candidate đã lưu, 75/145 bằng chứng bị cắt, mất 32% số ký tự. Giờ là 6.000 và chỗ cắt được ghi rõ.
+- Mốc tìm code rút từ mô tả ảnh bị ghép lệch dấu ngoặc (`, URL`, `và đóng`), nên case mũi tên cuộn chỉ grep ra file không liên quan.
+- Grep thấy chữ hiển thị là bỏ bước model đọc code. Giờ chữ chỉ có trên ảnh, hoặc link người báo đưa có điều bất thường, thì vẫn đọc code. Đổi lại, các case đó tốn thêm tối đa 3 lượt sonnet. Hết giờ thì giữ phần đã tìm được và ghi repo nào chưa đọc.
+- Vùng code model đọc được giờ có lịch sử git: commit, lý do ghi trong commit, bản phát hành đầu tiên. Thread hoặc ticket có link Meegle thì host tìm commit nhắc mã đó và đưa các file đã sửa cho model đọc trước. Thử trên `wellytalk-monorepo@5e46f75`: ticket 16810262 ra hotfix sửa `useTrackIsAtBottom.ts` (có từ v1.4.4); case mất nháp ra commit `51cbad7` (có từ v1.4.14).
+- Mã hội thoại, mã ticket trong câu trả lời đọc code không còn bị đổi thành `[không thấy commit: …]`.
+- Chọn project giờ có mô tả bản cũ, bản mới từ `repo-map.json`.
+- Judge chỉ bắt viết lại khi vấn đề làm hiểu sai nguyên nhân, tình trạng, project hoặc việc cần làm. Góp ý nhỏ đi kèm báo cáo. Vẫn chặn khi còn vấn đề đáng kể sau một lần viết lại.
+
 1. **Nguyên nhân:** phân loại đúng thiết kế hoặc lỗi phía khách vẫn ra "bug"; giả thuyết thường dừng ở "chưa đủ bằng chứng".
 2. **Judge của báo cáo** chặn cả vì lỗi nhỏ (vai trò của một người, ngữ cảnh phụ), nên owner không nhận được báo cáo.
 3. **Chọn project:** việc của workbench bản mới hay bị xếp vào `cs-frontend`, có thể vì `wellytalk-monorepo` chưa có mô tả trong `chat-projects.json`. Sai project thì cũng không đọc được PRD.
-4. **Đáp án candidate cần owner xem lại:** `om_local_draft_switch` ghi bản mới không giữ nháp theo hội thoại, nhưng hai báo cáo đọc `main@5e46f75` đều nói code có giữ.
+4. **Đáp án candidate cần owner xem lại:** `om_local_draft_switch`. Mất nháp đúng là thiết kế cho tới trước v1.4.14 (ADR-0047 §5). Ngày 2026-12-18 sản phẩm đổi yêu cầu (Meegle 16847317), commit `51cbad7` và ADR-0171 giữ nháp theo hội thoại. Đáp án đúng với bản cũ hơn v1.4.14, không còn đúng với `main` hiện tại. Chưa sửa `expected.md`.
 5. **Chưa kiểm bằng dữ liệu thật:** log Grafana qua id trong link và qua `conv_id` (cần VPN), hai case cần log, listener với bước chọn project mới.
 
 ## 8. Giới hạn đã biết

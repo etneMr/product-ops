@@ -20,6 +20,12 @@ test("a well-formed link reads differently from the same link with parameters pa
   assert.match(shape(`https://w.example.com/${CODE}%20user_id=%20'%20'?user_id=7`)!, /dính thêm chữ trong đường dẫn: user_id = .*; tham số sau dấu \?: user_id \(1 ký tự\)/);
 });
 
+test("text pasted after a link without ? is said to end up in the path; a link with ? is not", () => {
+  assert.match(shape(`https://w.example.com/${CODE} user_id= ' ' & user_name = ' '`)!, /thành một phần của đường dẫn/);
+  assert.doesNotMatch(shape(`https://w.example.com/${CODE}?a=1 user_id= ' '`)!, /thành một phần của đường dẫn/);
+  assert.doesNotMatch(shape(`https://w.example.com/${CODE} ?user_id=7`)!, /thành một phần của đường dẫn/);
+});
+
 test("nothing that could be a key is shown, in the path or in a parameter", () => {
   for (const text of [`https://w.example.com/${CODE}?token=hunter2hunter2`, `https://w.example.com/reset/${KEY} token=hunter2hunter2`]) {
     const out = shape(text)!;
