@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { claudeOnly, loadClaudeRuntime, roleModel } from "./claude-models";
+import { afterReport, withReport } from "./claude-handoff";
 import { ClaudeMcpHost, flatSchema, type HostTool } from "./claude-mcp-host";
 import { childEnv, claudeArgs, ClaudeRunner, priorTalk } from "./claude-runner";
 import type { RunnerUpdate } from "./claude-stream";
@@ -24,6 +25,8 @@ const say = (event) => process.stdout.write(JSON.stringify(event) + "\\n");
 const agents = JSON.parse(fs.readFileSync(after("--agents"), "utf8"));
 const gateway = JSON.parse(fs.readFileSync(after("--mcp-config"), "utf8")).mcpServers["po-gateway"];
 const input = fs.readFileSync(0, "utf8");
+const hook = JSON.parse(fs.readFileSync(after("--settings"), "utf8")).hooks.PreToolUse[0];
+const handoff = (id, subagent_type, prompt) => fetch(hook.hooks[0].url, { method: "POST", headers: hook.hooks[0].headers, body: JSON.stringify({ tool_name: "Agent", tool_use_id: id, tool_input: { subagent_type, prompt, description: "d" } }) }).then((r) => r.json());
 fs.appendFileSync(${JSON.stringify(path.join(dir, "log.ndjson"))}, JSON.stringify({ args, input: JSON.parse(input), agents }) + "\\n");
 const call = (server, name, input, id) => fetch(server.url, { method: "POST", headers: { ...server.headers, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: input, _meta: { "claudecode/toolUseId": id } } }) }).then(async (r) => ({ status: r.status, body: await r.text() }));
 const tool = (parent, id, name, input) => say({ type: "assistant", parent_tool_use_id: parent, message: { content: [{ type: "tool_use", id, name, input }] } });
@@ -100,6 +103,44 @@ test("a subagent tool runs only after its events are out, with the caller's own 
   assert.deepEqual(last.toolCall.result.value.conversationSteps.filter((step) => step.assistantMessage), [{ assistantMessage: { text: "route: fyi" } }]);
 });
 
+test("the host copies the specialist report into the next handoffs, word for word", async (t) => {
+  const { run } = await fakeClaude(t, `
+    ${INIT}
+    const seen = [];
+    const agent = async (id, name, prompt, report) => {
+      tool(null, id, "Agent", { subagent_type: name, description: "d", prompt });
+      seen.push(await handoff(id, name, prompt));
+      done(null, id, "[Subagent hand-back] The report follows:\\n" + report.split("\\n").map((line) => "  " + line).join("\\n") + "\\nagentId: z");
+    };
+    await agent("a1", "classify", "tin", "route: check-bug");
+    await agent("a2", "check-bug", "điều tra", "1. Triệu chứng\\n3. Phiên bản: không áp dụng");
+    await agent("a3", "judge", "lần: 1", "verdict: retry");
+    await agent("a4", "check-bug", "làm lại", "bản hai");
+    await agent("a5", "output", "verdict: pass", "câu cuối");
+    finish(JSON.stringify(seen));
+  `);
+  const outcome = await run();
+  assert.equal(outcome.status, "finished", outcome.errorMessage);
+  type Hook = { hookSpecificOutput?: { permissionDecision: string; updatedInput: Record<string, string> } };
+  const [classify, first, judge, again, output] = (JSON.parse(outcome.result!) as Hook[]).map((reply) => reply.hookSpecificOutput);
+  assert.equal(classify, undefined);
+  assert.equal(first, undefined);
+  assert.deepEqual(judge!.updatedInput, { subagent_type: "judge", description: "d", prompt: "lần: 1\n\n---\nBản chuyên môn của check-bug, nguyên văn, host chép:\n\n1. Triệu chứng\n3. Phiên bản: không áp dụng" });
+  assert.match(again!.updatedInput.prompt!, /^làm lại\n\n---\nBản lần trước của bạn, nguyên văn, host chép:\n\n1\. Triệu chứng\n/);
+  assert.match(output!.updatedInput.prompt!, /^verdict: pass\n[\s\S]*\nbản hai$/);
+});
+
+test("no report is copied for a coding brief, a bench turn, or another agent", () => {
+  const reports = [{ agent: "classify", text: "route: coding" }, { agent: "coding", text: "bản giao" }];
+  assert.equal(withReport("judge", "p", []), undefined);
+  assert.equal(withReport("judge", "p", reports), undefined);
+  assert.equal(withReport("clarify", "p", [{ agent: "check-bug", text: "x" }]), undefined);
+  assert.equal(withReport("general-purpose", "p", [{ agent: "check-bug", text: "x" }]), undefined);
+  assert.equal(afterReport("coding"), undefined);
+  assert.equal(afterReport("judge"), undefined);
+  assert.match(afterReport("check-bug")!, /tự chép.*`judge`.*`output`.*`check-bug`/);
+});
+
 test("follow-up turns resume the same Claude session; a lost session starts over with the earlier talk", async (t) => {
   const { run, calls, state } = await fakeClaude(t, `
     if (args.includes("--resume") && input.includes("mất phiên")) { say({ type: "result", subtype: "error_during_execution", is_error: true, errors: ["No conversation found with session ID: x"] }); return; }
@@ -156,14 +197,22 @@ test("arguments never open an unrestricted shell, and the child gets no product 
 test("tool host: a closed turn or an unknown role is refused; union schemas become one object", async (t) => {
   const host = new ClaudeMcpHost();
   t.after(() => host.dispose());
-  const turn = await host.open({ sessionId: "s", roles: new Map([["judge", {}]]), announced: async () => undefined });
+  const turn = await host.open({ sessionId: "s", roles: new Map([["judge", {}]]), announced: async () => undefined, reported: (agent) => `nhắc ${agent}` });
   const ask = async (server: Record<string, unknown>) => {
     const { url, headers } = Object.values(server)[0] as { url: string; headers: Record<string, string> };
     return (await fetch(url, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) })).status;
   };
   assert.equal(await ask(turn.servers("judge")), 200);
   assert.equal(await ask(turn.servers("tuner")), 401);
+  const [{ hooks: [hook] }] = (turn.settings as { hooks: { PreToolUse: [{ hooks: [{ url: string; headers: Record<string, string> }] }] } }).hooks.PreToolUse;
+  const post = (headers: Record<string, string>, body: unknown) => fetch(hook.url, { method: "POST", headers, body: JSON.stringify(body) });
+  const fire = async (headers: Record<string, string>) => (await post(headers, { tool_input: {} })).status;
+  const after = await (await post(hook.headers, { hook_event_name: "PostToolUse", tool_input: { subagent_type: "clarify" } })).json();
+  assert.deepEqual(after, { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "nhắc clarify" } });
+  assert.equal(await fire(hook.headers), 200);
+  assert.equal(await fire({}), 401);
   turn.close();
+  assert.equal(await fire(hook.headers), 401);
   assert.equal(await ask(turn.servers("judge")), 401);
 
   assert.deepEqual(flatSchema({ oneOf: [

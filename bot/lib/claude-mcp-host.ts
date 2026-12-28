@@ -15,12 +15,21 @@ export type TurnTools = {
   roles: Map<string, Record<string, HostTool>>;
   /** Chờ event `tool-call-started` của lời gọi đi trước, để khóa quyền đọc được agent con đang mở. */
   announced(callId: string): Promise<void>;
+  /** Bản giao đã bổ sung cho agent con sắp chạy; `undefined` thì giữ nguyên. */
+  handoff?(agent: string, prompt: string): string | undefined;
+  /** Lời nhắc cho cửa ngõ ngay sau khi agent con trả kết quả. */
+  reported?(agent: string): string | undefined;
 };
 
 type Rpc = { id?: unknown; method?: string; params?: { protocolVersion?: string; name?: string; arguments?: Record<string, unknown>; _meta?: Record<string, unknown> } };
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 
+type AgentHook = { hook_event_name?: string; tool_use_id?: string; tool_input?: { subagent_type?: string; prompt?: string } };
+
 const PING_MS = 15_000;
+const HOOK_PATH = "/hook/agent";
+/** Dài hơn thời gian chờ event của lời gọi trong runner. */
+const HOOK_TIMEOUT_S = 15;
 
 /**
  * MCP server trên loopback cho Claude CLI. Mỗi lượt có khóa ngẫu nhiên riêng, mỗi vai một đường dẫn,
@@ -31,13 +40,16 @@ export class ClaudeMcpHost {
   private starting: Promise<number> | undefined;
   private readonly turns = new Map<string, TurnTools>();
 
-  async open(turn: TurnTools): Promise<{ servers(role: string): Record<string, unknown>; close(): void }> {
+  async open(turn: TurnTools): Promise<{ servers(role: string): Record<string, unknown>; settings: Record<string, unknown>; close(): void }> {
     this.starting ??= this.listen();
     const port = await this.starting;
     const key = randomUUID();
     this.turns.set(key, turn);
+    const headers = { Authorization: `Bearer ${key}` };
+    const hook = [{ matcher: "Agent", hooks: [{ type: "http", url: `http://127.0.0.1:${port}${HOOK_PATH}`, headers, timeout: HOOK_TIMEOUT_S }] }];
     return {
-      servers: (role) => ({ [mcpServerName(role)]: { type: "http", url: `http://127.0.0.1:${port}/${role}`, headers: { Authorization: `Bearer ${key}` } } }),
+      servers: (role) => ({ [mcpServerName(role)]: { type: "http", url: `http://127.0.0.1:${port}/${role}`, headers } }),
+      settings: { hooks: { PreToolUse: hook, PostToolUse: hook } },
       close: () => void this.turns.delete(key),
     };
   }
@@ -67,11 +79,13 @@ export class ClaudeMcpHost {
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const turn = this.turns.get(/^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "");
     const tools = turn?.roles.get((req.url ?? "").slice(1));
-    if (turn === undefined || tools === undefined) return void res.writeHead(401).end();
+    if (turn === undefined || (tools === undefined && req.url !== HOOK_PATH)) return void res.writeHead(401).end();
     if (req.method !== "POST") return void res.writeHead(405).end();
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
-    const message = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Rpc;
+    const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (tools === undefined) return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(await agentHook(body as AgentHook, turn)));
+    const message = body as Rpc;
     if (message.id === undefined) return void res.writeHead(202).end();
     const reply = (body: Record<string, unknown>) => JSON.stringify({ jsonrpc: "2.0", id: message.id, ...body });
     const json = (body: Record<string, unknown>) => void res.writeHead(200, { "content-type": "application/json" }).end(reply(body));
@@ -95,6 +109,18 @@ export class ClaudeMcpHost {
       clearInterval(ping);
     }
   }
+}
+
+/** Hook trước và sau tool Agent. Chỉ thêm chữ vào bản giao, không mở quyền cho agent nào ngoài phòng. */
+async function agentHook({ hook_event_name: event, tool_use_id: callId, tool_input: input }: AgentHook, turn: TurnTools): Promise<Record<string, unknown>> {
+  if (event === "PostToolUse") {
+    const note = turn.reported?.(input?.subagent_type ?? "");
+    return note === undefined ? {} : { hookSpecificOutput: { hookEventName: event, additionalContext: note } };
+  }
+  if (callId !== undefined) await turn.announced(callId);
+  const prompt = turn.handoff?.(input?.subagent_type ?? "", input?.prompt ?? "");
+  if (prompt === undefined) return {};
+  return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { ...input, prompt } } };
 }
 
 async function callTool(tool: HostTool | undefined, params: NonNullable<Rpc["params"]>, turn: TurnTools): Promise<{ content: Content[]; isError: boolean }> {

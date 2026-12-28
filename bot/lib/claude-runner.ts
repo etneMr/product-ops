@@ -5,6 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { agentSpec, claudeOnly, GATEWAY, loadClaudeRuntime, type ClaudeRuntime, type RoleSpec } from "./claude-models";
+import { afterReport, withReport } from "./claude-handoff";
 import { isClaudeLimit } from "./claude-limit";
 import { ClaudeMcpHost, type HostTool } from "./claude-mcp-host";
 import { ClaudeStream, mcpToolName, type ClaudeEvent, type ClaudeUsage, type RunnerUpdate } from "./claude-stream";
@@ -86,19 +87,24 @@ export class ClaudeRunner {
       sessionId: request.sessionId,
       roles: roleTools(runtime, request),
       announced: (callId) => announcer.wait(callId),
+      handoff: (agent, prompt) => withReport(agent, prompt, stream.reports),
+      reported: afterReport,
     });
     const dir = await mkdtemp(path.join(tmpdir(), "product-ops-claude-"));
     try {
       const agents = path.join(dir, "agents.json");
       const mcp = path.join(dir, "mcp.json");
+      const settings = path.join(dir, "settings.json");
       await writeFile(agents, JSON.stringify(await agentDefinitions(runtime, request, turn.servers)), { mode: 0o600 });
       await writeFile(mcp, JSON.stringify({ mcpServers: turn.servers(GATEWAY) }), { mode: 0o600 });
+      await writeFile(settings, JSON.stringify(turn.settings), { mode: 0o600 });
       const cwd = this.options.cwd ?? path.join(homedir(), ".product-ops", "claude-room");
       await mkdir(cwd, { recursive: true });
       const args = [
         ...claudeArgs(runtime, request, await systemPrompt(runtime, request)),
         "--agents", agents,
         "--mcp-config", mcp,
+        "--settings", settings,
         ...(resume ? ["--resume", claudeSession] : ["--session-id", claudeSession]),
       ];
       // Đường dẫn riêng của phiên nằm ở tin đầu, không ở system prompt, để các phiên dùng chung cache prompt.

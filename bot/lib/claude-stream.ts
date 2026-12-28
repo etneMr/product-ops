@@ -1,3 +1,5 @@
+import type { AgentReport } from "./claude-handoff";
+
 /**
  * Đổi stream-json của `claude -p` thành update mà event mapper của SDK đọc. Nhờ vậy khóa quyền theo
  * `subagent.called`, trace, tin tiến độ DM, và eval chạy y như khi dùng runner Cursor.
@@ -50,6 +52,8 @@ export const mcpToolName = (role: string, tool: string) => `mcp__${mcpServerName
 
 export class ClaudeStream {
   result: ClaudeResult | undefined;
+  /** Kết quả nguyên văn của từng agent con đã xong. */
+  readonly reports: AgentReport[] = [];
   private readonly calls = new Map<string, Call>();
   private readonly tasks = new Map<string, Task>();
   private messageId = "";
@@ -119,6 +123,7 @@ export class ClaudeStream {
       const report = handBack(text) ?? text;
       const last = task.steps.at(-1) as { assistantMessage?: { text?: string } } | undefined;
       if (last?.assistantMessage?.text?.trim() !== report.trim()) task.steps.push({ assistantMessage: { text: report } });
+      this.reports.push({ agent: task.name, text: report });
       result = { status: "success", value: { conversationSteps: task.steps, isBackground: false, durationMs: this.now() - task.startedAt } };
     } else if (base.type === "mcp") result = { status: "success", value: { content: [{ text: { text } }], isError: false } };
     else result = { status: "success", value: { content: text } };

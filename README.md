@@ -77,6 +77,7 @@ Hạn mức tháng của Cursor đã hết và chỉ mở lại ngày 7/1/2027. 
 - Qua `until`, lần khởi động server kế tiếp quay về model Cursor ghi trong `agent.ts`.
 - Trong hạn không có đường lùi về Cursor. Gói Claude hết hạn mức thì lượt báo `Gói Claude hết hạn mức: …` kèm giờ mở lại.
 - `repo-agent` cũng chỉ chạy `claude`, kể cả khi repo có `.cursor` hoặc người dùng nêu engine khác.
+- Bản chuyên môn đi nguyên văn: hook của host ([`bot/lib/claude-handoff.ts`](bot/lib/claude-handoff.ts)) tự chép báo cáo mới nhất trong lượt vào bản giao của `judge`, `output`, và chuyên môn làm lại. Cửa ngõ chỉ viết route, lần, verdict, bản yêu cầu. Trace ghi bản cửa ngõ viết, chưa có phần host chép. Route `coding` không dùng đường này.
 - `scripts/patch-claude-runner.mjs` nối [`bot/lib/claude-runner.ts`](bot/lib/claude-runner.ts) vào SDK, chạy ở `postinstall` và trước mỗi lệnh `npm run` có gọi model. Nâng SDK mà không nối được thì lệnh dừng với lỗi, không lặng lẽ quay về Cursor.
 
 ### Model riêng theo từng agent (`plan-model`)
