@@ -61,6 +61,16 @@ Mở `http://127.0.0.1:5173/`. Agent dev process tự nạp `.env.local`.
 npm run dev:quiet
 ```
 
+Cho cả ngày làm việc, nghe cả DM lẫn nhóm và giữ máy Mac không tự sleep:
+
+```bash
+npm run day
+```
+
+Cắm sạc và để mở nắp; gập nắp thì máy vẫn sleep. Lệnh này đọc nhóm mỗi 5 phút (đổi bằng `LARK_RELAY_POLL_MS`) và không chạy khi `npm run dev` hoặc `npm run dm` còn mở. Tắt bằng Ctrl+C thì máy sleep lại như thường.
+
+Nếu máy vẫn sleep, lúc thức dậy bot nối lại Lark rồi đọc bù DM (tối đa 24 giờ) và nhóm (từ mốc đã lưu).
+
 ### Model: chỉ dùng Claude tới hết 7/1/2027
 
 Hạn mức tháng của Cursor đã hết và chỉ mở lại ngày 7/1/2027. Hạn mức này tính cho cả tài khoản, nên đổi sang model khác của Cursor vẫn bị chặn. Vì vậy trong thời gian này mọi lượt (DM, web, listener, lịch, `room`, `bench`, `eval`) chạy bằng `claude -p` trên quota gói Claude và không gọi Cursor.
@@ -107,6 +117,8 @@ Nhắn thẳng cho bot trong Lark. Bot chỉ nghe owner; tin group và tin của
 1. **"Điều tra lỗi này"**: đọc code, log, ticket; không sửa gì.
 2. **"Tái hiện"** (có thể trả lời ngay vào tin báo cáo): AI chạy trong repo viết một test làm lộ lỗi. Host tự chạy lại test hai lần rồi mới báo đã tái hiện hay chưa.
 3. **"Sửa đi"**: sửa tiếp trong đúng job đó, chạy lại đúng test đó, commit trên nhánh riêng. Không push, không mở PR.
+
+**Chấm câu trả lời:** bấm trả lời vào đúng câu trả lời hoặc báo cáo của bot, rồi nhắn `đúng`, hoặc `sai, vì …`. Bot lưu câu hỏi, câu trả lời và lý do vào `.agent-serve/feedback/` (Git bỏ qua), không gọi model. Chấm lại thì bản mới thay bản cũ. Khi câu trả lời của bot kết thúc bằng câu hỏi, `đúng` được hiểu là trả lời câu hỏi đó; muốn chấm thì dùng `/dung` hoặc `/sai lý do`. Chưa có gì tự sửa prompt từ các điểm này.
 
 Mặc định việc diễn ra ngay trong checkout của bạn trên nhánh mới, và chỉ khi checkout không còn thay đổi chưa commit. Muốn tách ra thì nói "làm trong worktree riêng". Repo được tái hiện và sửa nằm ở `onlyRepos` trong [`repo-agents.json`](repo-agents.json); repo khác chỉ được đánh giá.
 

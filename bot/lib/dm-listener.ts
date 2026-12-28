@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import type { SendMessageFn } from "@grok/agent-sdk/channels";
 import type { HostKvApi } from "@grok/agent-sdk/kv";
 import { dropHanGloss, larkDocLinks, repairLarkLinks } from "./answer-check";
+import { asksOwner, clip, feedbackDir, parseGrade, saveFeedback, type AnswerRecord, type Grade } from "./dm-feedback";
 import { larkBin, redact, withLarkProfile } from "./lark-bin";
 import { larkDmSender, resolveOwnerOpenId } from "./report/deliver";
 
@@ -108,11 +109,15 @@ type State = {
   taken?: Set<string>;
   /** Lark links the tools returned, per DM session: a later turn may cite one again. */
   links?: Map<string, Set<string>>;
+  /** Máy vừa thức: lần chạy lại lark-cli kế tiếp tính như lần đầu. */
+  woke?: boolean;
+  feedbackDir?: string;
   status: DmStatus;
 };
 
 const RESTART_DELAYS_MS = [5_000, 15_000, 60_000];
 const MAX_LOGS = 200;
+const answerKey = (messageId: string) => `dm/answer/${messageId}`;
 const seenKey = (messageId: string) => `dm/seen/${messageId}`;
 // One state per server even if the bundler loads this module twice (channel and tools): repo-agent replies go through it.
 const KEY = Symbol.for("product-ops.lark-dm");
@@ -125,7 +130,8 @@ function log(line: string): void {
   s.logger?.(`[lark-dm] ${redact(line)}`);
 }
 
-export function bindDm(args: { send: SendMessageFn; kv: HostKvApi; logger: (line: string) => void }): void {
+export function bindDm(args: { send: SendMessageFn; kv: HostKvApi; logger: (line: string) => void; feedbackDir?: string }): void {
+  s.feedbackDir = args.feedbackDir;
   s.send = args.send;
   s.kv = args.kv;
   s.logger = args.logger;
@@ -146,8 +152,8 @@ export async function startDm(): Promise<{ ok: boolean; error?: string }> {
   s.status.owner = s.owner ?? "";
   if (!s.owner) log("chưa biết open_id của owner: mọi DM sẽ bị bỏ qua");
   s.stopping = false;
+  void catchUpUntilRead();
   spawnConsumer(bin, 0);
-  void catchUp().catch((error) => log(`đọc bù lỗi: ${error instanceof Error ? error.message : error}`));
   return { ok: true };
 }
 
@@ -184,13 +190,32 @@ function spawnConsumer(bin: string, attempt: number): void {
     if (s.stopping) return;
     s.status.phase = "exited";
     s.status.restarts += 1;
-    const delay = RESTART_DELAYS_MS[Math.min(attempt, RESTART_DELAYS_MS.length - 1)]!;
+    const next = s.woke ? 0 : attempt + 1;
+    s.woke = false;
+    const delay = RESTART_DELAYS_MS[Math.min(Math.max(next - 1, 0), RESTART_DELAYS_MS.length - 1)]!;
     log(`lark-cli dừng (code ${code ?? "-"}, ${signal ?? "-"}), chạy lại sau ${delay / 1000}s`);
     s.timer = setTimeout(() => {
-      spawnConsumer(bin, attempt + 1);
-      void catchUp().catch((error) => log(`đọc bù lỗi: ${error instanceof Error ? error.message : error}`));
+      s.timer = undefined;
+      void catchUpUntilRead();
+      spawnConsumer(bin, next);
     }, delay);
   });
+}
+
+/**
+ * Máy vừa thức: kết nối cũ của lark-cli có thể chết mà không thoát, nên không có gì kích hoạt đọc bù.
+ * Tắt nó; nhánh `exit` ở trên chạy lại và đọc bù.
+ */
+export function wakeDm(sleptMs: number): void {
+  const child = s.child;
+  // Không có child: đang chờ chạy lại, lần chạy đó tự đọc bù.
+  if (s.stopping || !child) return;
+  log(`máy vừa thức sau ${Math.round(sleptMs / 60_000)} phút, nối lại và đọc bù`);
+  s.woke = true;
+  child.kill("SIGTERM");
+  setTimeout(() => {
+    if (s.child === child) child.kill("SIGKILL");
+  }, 3_000).unref();
 }
 
 async function onEvent(ev: DmEvent): Promise<void> {
@@ -224,6 +249,9 @@ async function onEvent(ev: DmEvent): Promise<void> {
     return;
   }
 
+  const grade = ev.replyTo ? parseGrade(ev.content) : undefined;
+  if (grade && (await takeGrade(ev, grade, sendDm))) return;
+
   const token = `dm:${ev.chatId}:${await currentEpoch(ev.chatId)}`;
   const [text, quoted] = await Promise.all([withForwarded(ev).then(withAttachments), quotedMessage(ev)]);
   await runTurn(quoted ? `${text}\n\n${quoted}` : text, token, ev.messageId, sendDm);
@@ -255,8 +283,56 @@ async function runTurn(message: string, token: string, deliveryId: string, sendD
       log(`gửi trả lời ${deliveryId} phần ${i + 1}/${parts.length} lỗi: ${r.error}`);
       return;
     }
+    if (r.externalId) {
+      const record: AnswerRecord = { answerId: r.externalId, question: clip(message), answer: clip(answer.text), sessionId: session.id, at: Date.now() };
+      await s.kv?.put(answerKey(r.externalId), record);
+    }
   }
   log(`đã trả lời ${deliveryId} (${parts.length} tin, session ${session.id})`);
+}
+
+/** Lưu điểm owner chấm. false: đây không phải điểm, chạy như tin thường. */
+async function takeGrade(ev: DmEvent, grade: Grade, sendDm: ReturnType<typeof larkDmSender>): Promise<boolean> {
+  const answerId = ev.replyTo!;
+  const record = (await s.kv?.get(answerKey(answerId))) as AnswerRecord | undefined;
+  // Báo cáo incident không đi qua runTurn nên không có bản ghi: đọc lại tin đó, và chỉ nhận tin của bot.
+  const answer = record?.answer ?? botText((await readMessages(["+messages-mget", "--message-ids", answerId])).stdout, answerId);
+  if (answer === undefined) return false;
+  if (!record && /^(?:Đang làm:|Xong sau )/.test(answer)) {
+    await sendDm("Đây là tin tiến độ, chưa ghi điểm. Bạn trả lời vào chính câu trả lời của bot nhé.", `dm-${ev.messageId}-0`);
+    return true;
+  }
+  if (!grade.explicit && asksOwner(answer)) return false;
+  try {
+    await saveFeedback(s.feedbackDir ?? feedbackDir(), {
+      ...grade,
+      answerId: record?.answerId ?? answerId,
+      gradeId: ev.messageId,
+      gradedAt: new Date().toISOString(),
+      answer: clip(answer),
+      ...(record ? { question: record.question, sessionId: record.sessionId, answeredAt: new Date(record.at).toISOString() } : {}),
+    });
+  } catch (error) {
+    log(`không lưu được điểm cho ${answerId}: ${error instanceof Error ? error.message : error}`);
+    await sendDm("Chưa lưu được điểm này. Bạn gửi lại giúp mình.", `dm-${ev.messageId}-0`);
+    return true;
+  }
+  log(`điểm ${grade.verdict} cho ${answerId}`);
+  const hint = grade.verdict === "sai" && !grade.reason ? ' Trả lời lại câu đó bằng "sai, vì …" để ghi thêm lý do.' : "";
+  const r = await sendDm(`Đã ghi: ${grade.verdict === "sai" ? "sai" : "đúng"}.${hint}`, `dm-${ev.messageId}-0`);
+  if (!r.ok) log(`gửi xác nhận điểm lỗi: ${r.error}`);
+  return true;
+}
+
+/** Chữ của một tin do bot gửi, trong output `+messages-mget`. */
+export function botText(stdout: string, messageId: string): string | undefined {
+  try {
+    const json = JSON.parse(stdout.slice(stdout.indexOf("{"))) as { data?: { messages?: { message_id?: string; content?: string; sender?: { sender_type?: string } }[] } };
+    const found = json.data?.messages?.find((m) => m.message_id === messageId);
+    return found?.sender?.sender_type === "app" && typeof found.content === "string" ? plainDmText(found.content) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -451,13 +527,11 @@ export function missedEvents(stdout: string, chatId: string): DmEvent[] {
 }
 
 /** `dm/last` chỉ được ghi từ tin p2p, nên chat đọc ở đây luôn là DM của owner. */
-async function catchUp(): Promise<void> {
-  const from = catchUpStart(await s.kv?.get(LAST_KEY));
-  if (!from) return;
+async function catchUp(from: { chatId: string; start: string }): Promise<boolean> {
   const out = await readMessages(["+chat-messages-list", "--chat-id", from.chatId, "--start", from.start, "--order", "asc", "--page-size", "50", "--page-all", "--page-limit", "4"]);
   if (out.error) {
     log(`đọc bù không được: ${out.error}`);
-    return;
+    return false;
   }
   const missed: DmEvent[] = [];
   for (const ev of missedEvents(out.stdout, from.chatId)) {
@@ -465,7 +539,29 @@ async function catchUp(): Promise<void> {
   }
   if (missed.length > 0) log(`đọc bù ${missed.length} DM từ ${from.start}`);
   // Lần lượt, đúng thứ tự gửi: tin sau có thể nói tiếp tin trước.
-  for (const ev of missed) await onEvent(ev);
+  for (const ev of missed) {
+    await onEvent(ev).catch((error) => log(`lỗi xử lý ${ev.messageId}: ${error instanceof Error ? error.message : error}`));
+  }
+  return true;
+}
+
+/**
+ * Vừa thức thì mạng thường chưa có: thử lại tới khi đọc được. Mốc lấy một lần, trước khi nghe lại:
+ * DM mới tới giữa các lần thử đẩy `dm/last` lên, và tin lỡ trước nó sẽ mất.
+ */
+async function catchUpUntilRead(): Promise<void> {
+  const from = catchUpStart(await s.kv?.get(LAST_KEY));
+  if (!from) return;
+  for (const wait of [0, 10_000, 30_000, 60_000, 120_000]) {
+    if (wait > 0) await new Promise<void>((done) => void setTimeout(done, wait).unref());
+    if (s.stopping) return;
+    try {
+      if (await catchUp(from)) return;
+    } catch (error) {
+      log(`đọc bù lỗi: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+  log(`đọc bù vẫn lỗi sau nhiều lần thử; DM từ ${from.start} có thể chưa được đọc`);
 }
 
 // ===== phiên DM =====

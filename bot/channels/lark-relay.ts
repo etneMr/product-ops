@@ -13,8 +13,12 @@ import {
   stopRelay,
   subscribeChats,
   unsubscribeChats,
+  wakeRelay,
 } from "../lib/relay-runner";
 import { redirectPath } from "../lib/dashboard";
+import { watchWake } from "../lib/wake";
+
+let stopWake: (() => void) | undefined;
 
 const noStore = { "cache-control": "no-store" };
 
@@ -105,8 +109,13 @@ export default defineChannel({
   onStart({ send, host, logger }) {
     bindRelay({ send, kv: host.kv, mcp: host.mcp, files: host.files, logger });
     if (process.env.LARK_RELAY_LISTEN === "1") startRelay();
+    // Listener cũng bật được từ nút trên web, nên luôn canh; chưa bật thì wakeRelay không làm gì.
+    stopWake?.();
+    stopWake = watchWake(wakeRelay);
   },
   async onStop() {
+    stopWake?.();
+    stopWake = undefined;
     await stopRelay();
   },
 });

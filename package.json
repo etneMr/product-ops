@@ -16,6 +16,7 @@
     "trace": "node scripts/trace-summary.mjs",
     "patch": "node scripts/patch-playground-upload.mjs && node scripts/patch-root-home.mjs && node scripts/patch-claude-runner.mjs",
     "dev": "npm run -s patch && node scripts/dev-web.mjs",
+    "day": "npm run -s patch && node scripts/day.mjs",
     "dev:quiet": "npm run -s patch && node scripts/dev-web.mjs --quiet",
     "dev:agent": "npm run -s patch && LARK_RELAY_LISTEN=1 agent-sdk dev --port 3000 --no-playground",
     "postinstall": "npm run patch",
