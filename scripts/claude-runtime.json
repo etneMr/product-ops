@@ -7,8 +7,8 @@
     "why": "Chọn route, gọi đúng thứ tự các agent, trả câu hỏi PRD và tra log: prompt dài, nhiều bước.",
     "tools": ["room", "prd-table", "read-link", "read-image", "projects", "trace-repo", "repo-agent", "lark", "check-log"],
     "hide": ["plan-model", "relay-forward", "save-plan"],
-    "skills": ["intake", "prd-lookup", "prd-fields", "log-check"],
-    "meegle": ["get_workitem_brief", "get_workitem_field_meta", "list_todo", "search_by_mql", "search_project_info"],
+    "skills": ["intake", "prd-lookup", "prd-fields", "log-check", "meegle-events"],
+    "meegle": ["get_workitem_brief", "get_workitem_field_meta", "get_workitem_op_record", "list_workitem_comments", "list_todo", "search_by_mql", "search_project_info"],
     "prd": ["search_requirements", "get_requirement", "get_outline", "list_sources", "list_changes"]
   },
   "agents": {

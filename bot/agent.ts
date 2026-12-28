@@ -14,6 +14,6 @@ export default defineAgent({
   }),
   hosting: {
     egressDomains: ["project.larksuite.com", "open.larksuite.com"],
-    secretNames: ["MEEGLE_MCP_TOKEN"],
+    secretNames: ["MEEGLE_MCP_TOKEN", "MEEGLE_CALLBACK_TOKEN", "MEEGLE_PLUGIN_ID", "MEEGLE_OWNER_USER_KEY", "MEEGLE_EVENT_PROJECT_KEYS"],
   },
 });

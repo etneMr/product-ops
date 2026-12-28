@@ -13,7 +13,7 @@ import { applyTurn, cursorCharge, emptyTotals } from "./usage-index";
 const ROLES = ["check-bug", "clarify", "classify", "coding", "find-bug", "judge", "lark-relay", "output", "prd-digest", "summarize-report", "tuner"];
 
 /** Claude CLI giả: ghi lại tham số và stdin, rồi phát các dòng stream-json cho sẵn. */
-async function fakeClaude(t: TestContext, script: string) {
+async function fakeClaude(t: TestContext, script: string, options: { maxTurns?: number } = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), "claude-runner-test-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const command = path.join(dir, "claude");
@@ -38,7 +38,7 @@ const finish = (result, extra) => say({ type: "result", subtype: "success", is_e
   const state = path.join(dir, "state");
   await mkdir(path.join(state, "sessions", "ses_1"), { recursive: true });
   const updates: RunnerUpdate[] = [];
-  const runner = new ClaudeRunner({ command, cwd: dir });
+  const runner = new ClaudeRunner({ command, cwd: dir, ...options });
   t.after(() => runner.dispose());
   const run = (over: Record<string, unknown> = {}) => runner.runTurn({
     sessionId: "ses_1",
@@ -179,6 +179,18 @@ test("a Claude limit is reported as Claude's, and an aborted turn stops the proc
   t.after(() => missing.dispose());
   const gone = await missing.runTurn({ sessionId: "s", workspaceDir: "/w", runnerStateDir: path.join(tmpdir(), "khong-dung"), prompt: "x", isFirstTurn: true, customTools: {}, subagents: [], onUpdate: () => undefined });
   assert.match(gone.errorMessage!, /không thấy lệnh claude/);
+});
+
+test("turns over the limit wait in line, and a waiting turn can be cancelled", async (t) => {
+  const claude = await fakeClaude(t, `${INIT} setTimeout(() => finish("xong"), 300);`, { maxTurns: 1 });
+  const abort = new AbortController();
+  const first = claude.run();
+  const waiting = claude.run({ signal: abort.signal });
+  const third = claude.run();
+  abort.abort();
+  assert.equal((await waiting).status, "cancelled");
+  assert.deepEqual([(await first).status, (await third).status], ["finished", "finished"]);
+  assert.equal((await claude.calls()).length, 2, "the cancelled turn never started Claude");
 });
 
 test("arguments never open an unrestricted shell, and the child gets no product tokens", () => {

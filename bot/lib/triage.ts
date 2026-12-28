@@ -93,6 +93,11 @@ export function parseTriageText(text: string, knownProjects: ReadonlySet<string>
 /** Weak signals that are evidence of a failure, not just a link or a word. */
 const HARD_WEAK = ["errorCode", "exceptionWord", "http4xx"];
 
+/** The keyword stage saw evidence of a failure, whatever the model says. */
+export function hasHardEvidence(batch: ConversationBatch): boolean {
+  return String(batch.features.weakSignals ?? "").split(",").some((w) => HARD_WEAK.includes(w));
+}
+
 /**
  * Turn a verdict into the BugSignal the host stores. Two guards keep the
  * model from silently dropping or inventing work:
@@ -100,8 +105,7 @@ const HARD_WEAK = ["errorCode", "exceptionWord", "http4xx"];
  * - A `bug` or `uncertain` with no known project says so in `missing`.
  */
 export function signalFromVerdict(batch: ConversationBatch, verdict: TriageVerdict, droppedProjects: readonly string[] = []): BugSignal {
-  const weak = String(batch.features.weakSignals ?? "").split(",").filter(Boolean);
-  const hardEvidence = weak.some((w) => HARD_WEAK.includes(w));
+  const hardEvidence = hasHardEvidence(batch);
   const missing = [...verdict.missing];
   let classification = verdict.classification;
   let confidence = verdict.confidence;

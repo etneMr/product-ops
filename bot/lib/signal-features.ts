@@ -71,10 +71,11 @@ const WEAK: Array<[string, RegExp]> = [
   ["http4xx", /\b(?:http|status|code|loi|error|returns?|tra ve)[\s:=#]{0,3}4\d\d\b/i],
 ];
 
-const L = "[\\p{L}\\p{N}_]";
+/** Han is left out: Chinese has no spaces, so "又卡BUG了" must still match "bug". */
+const L = "(?!\\p{Script=Han})[\\p{L}\\p{N}_]";
 /** Word match that also works next to accented letters, where `\b` does not. */
 function word(source: string): RegExp {
-  return new RegExp(`(?<!${L})(?:${source})(?!${L})`, "iu");
+  return new RegExp(`(?<!(?:${L}))(?:${source})(?!${L})`, "iu");
 }
 
 /** Vietnamese words whose accent matters: "lỗi" vs "lợi/lời", "sập" vs "sắp", "chậm" vs "chạm". */
@@ -111,12 +112,23 @@ const HINT_SHARED = word(
     "not (?:working|loading|showing|shown|displayed|translated|saved|syncing|responding)",
     "(?:doesn'?t|does not|didn'?t|did not) (?:work|load|show|save|sync|respond)",
     "(?:can'?t|cannot|unable to) (?:load|open|login|log ?in|sign ?in|save|submit|access|see|find|connect|reach|upload|download|pay|check ?out|view|send|receive|edit)",
+    "attack(?:s|ed|ing|ers?)?|password (?:guessing|probing)|urgent(?:ly)?|prod alert",
     "wrong(?:ly)?|incorrect(?:ly)?|unexpected(?:ly)?|missing|stuck|freez(?:e|es|ing)|glitch|issues?",
   ].join("|"),
 );
 
 /** CJK has no word boundaries, so these match as substrings. */
-const HINT_ZH = /问题|报错|错误|异常|失败|崩溃|卡住|卡死|白屏|不显示|显示不|不生效|不能|无法|没反应|故障|有误/;
+const HINT_ZH = new RegExp(
+  [
+    "问题|报错|错误|异常|失败|崩溃|白屏|不显示|显示不|不生效|不能|无法|没反应|故障|有误|不准确|不相符|不一致",
+    "收不到|打不开|发不出|登不上|进不去|连不上|加载不|消失|重试|莫名其妙",
+    "卡(?:住|死|顿|在|队列)|堆在|(?:很|太|过|变)慢|时间过长|才(?:出来|显示|收到)",
+    "(?:没有?|未)(?:被|能)?(?:自动|正常|及时)?(?:显示|关闭|分配|加载|发送|收到|弹出|更新|同步|触发)",
+    "为什么[^\\n。？?]{0,24}(?:没有?|还|会|不)|还是会",
+    "攻击|黑客|宕机|(?:挂|崩|炸)了|(?:尽快|抓紧|需要|进行)[^\\n。]{0,8}修复",
+    "(?:请|麻烦|帮忙|协助)[^\\n。？?]{0,10}(?:检查|排查|查一下|查下)",
+  ].join("|"),
+);
 
 /** Phrases that mention a bug word without reporting one. Removed before matching. */
 const NEUTRAL = new RegExp(
@@ -130,6 +142,8 @@ const NEUTRAL = new RegExp(
     String.raw`\bno (?:more )?(?:errors?|bugs?|issues?|crash(?:es)?)\b`,
     String.raw`\bwithout (?:any )?(?:errors?|issues?)\b`,
     String.raw`\bzero (?:errors?|bugs?|crash(?:es)?)\b`,
+    // Title and empty result of the daily digest cards; an issue listed inside still counts.
+    "问题汇总|无新增问题",
     "没有(?:报错|问题|异常|错误)",
     "无(?:报错|异常|错误)",
   ].join("|"),

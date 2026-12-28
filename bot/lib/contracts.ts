@@ -176,6 +176,13 @@ export const PersonalReport = z.object({
   /** Assigned by the store; a report with unchanged content keeps its version. */
   reportVersion: z.number().int().positive(),
   investigationVersion: z.number().int().positive(),
+  /** Absent on reports saved before the card existed. */
+  title: z.string().optional(),
+  outcome: z.enum(["cause_found", "not_a_bug", "need_data", "need_owner"]).optional(),
+  /** What the check cut from the report, and why. */
+  cutNote: z.string().optional(),
+  /** Minor remarks of the check on a report it let through. */
+  notes: z.array(z.string()).optional(),
   summary: z.string().min(1),
   facts: z.array(Fact),
   missing: z.array(z.string()),

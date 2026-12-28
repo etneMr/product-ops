@@ -4,8 +4,10 @@ import { createMemoryKv } from "@grok/agent-sdk/kv";
 import type { EvidenceItem, IncomingMessage } from "../contracts";
 import { createIncidentStore, type IncidentStore } from "../incident-store";
 import { investigate } from "../investigate/coordinator";
+import { createBoard, type CardTransport } from "./board";
+import { renderCard, type LarkCard } from "./card";
 import { gateReport } from "./claim-gate";
-import { deliverPending, resolveOwnerOpenId, type SendFn } from "./deliver";
+import { deliverPending, groupLink, resolveOwnerOpenId, type SendFn } from "./deliver";
 import { evidenceBlock } from "./draft";
 import { produceReport } from "./pipeline";
 import { renderReport, sanitizeOutbound } from "./render";
@@ -37,6 +39,8 @@ async function reported(store: IncidentStore, id: string, opts: { resolved?: boo
 }
 
 const bodyOf = (evidenceIds: string[], extra: Partial<ReportBody> = {}): ReportBody => ({
+  title: "Checkout lỗi 500",
+  outcome: "cause_found",
   summary: "Checkout trả lỗi 500.",
   facts: [{ text: "Người dùng báo lỗi 500 khi checkout", evidenceIds }],
   missing: ["log server"],
@@ -139,7 +143,7 @@ test("produce: malformed model reply retried once; no model or wrong state is sk
   assert.equal((await produceReport(unresolved.incidentId, { store: store2, model: flaky.model })).status, "skipped");
 });
 
-function harness(store: IncidentStore, model: ReportModel | undefined, sent: string[], opts: { fail?: boolean; off?: boolean; perCycle?: number; perDay?: number } = {}) {
+function harness(store: IncidentStore, model: ReportModel | undefined, sent: string[], opts: { fail?: boolean; off?: boolean; perCycle?: number; perDay?: number; linkOf?: (id: string) => Promise<string | undefined> } = {}) {
   const days = new Map<string, number>();
   const send: SendFn = async (text, key) => {
     if (opts.fail) return { ok: false, error: "lark down" };
@@ -148,7 +152,7 @@ function harness(store: IncidentStore, model: ReportModel | undefined, sent: str
   };
   return () =>
     deliverPending({
-      store, model, send: opts.off ? undefined : send, recipient: OWNER, now: NOW,
+      store, model, send: opts.off ? undefined : send, recipient: OWNER, now: NOW, linkOf: opts.linkOf,
       perCycle: opts.perCycle, perDay: opts.perDay,
       counter: { get: async (d) => days.get(d) ?? 0, add: async (d, n) => void days.set(d, (days.get(d) ?? 0) + n) },
     });
@@ -249,7 +253,9 @@ test("deliver: needs_input notice is sent once; blocked report sends a notice wi
   const out: string[] = [];
   const s = await harness(store2, bad.model, out)();
   assert.equal(s.blocked, 1);
+  assert.equal(s.notified, 1);
   assert.ok(out[0]!.includes("bị chặn"));
+  assert.ok(out[0]!.includes("checkout lỗi 500 om_2"), "the owner still sees the original message");
   assert.ok(!out[0]!.includes("bịa"));
   await harness(store2, bad.model, out)();
   assert.equal(out.length, 1, "a blocked incident is not retried or re-announced");
@@ -313,6 +319,137 @@ test("minor judge remarks on a passed report reach the owner", async () => {
   const { model, calls } = fakeModel(() => JSON.stringify(bodyOf([r.evidenceIds[0]!])), () => '{"verdict":"pass","issues":["thread không ghi vai trò của Ethan","password: hunter2"]}');
   const res = await produceReport(r.incidentId, { store, model });
   assert.equal(calls.draft, 1);
-  assert.ok(res.status === "ready" && res.report.missing.includes("Judge lưu ý: thread không ghi vai trò của Ethan"));
+  assert.ok(res.status === "ready");
+  const incident = { incidentId: r.incidentId, project: { status: "unresolved" as const } };
+  for (const shown of [renderReport(res.report, incident), JSON.stringify(renderCard({ status: "cause_found", incident, source: {}, report: res.report, now: NOW() }))]) {
+    assert.ok(shown.includes("thread không ghi vai trò của Ethan"));
+  }
   assert.ok(res.status === "ready" && !JSON.stringify(res.report).includes("hunter2"));
+});
+
+const LINK = "https://applink.larksuite.com/client/chat/open?openChatId=oc_chat1&position=3";
+
+test("deliver: a claim still flagged after the rewrite is cut, judged again, and the rest is sent with a link", async () => {
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const r = await reported(store, "om_1");
+  const wrong = "không liên quan lỗi nội bộ";
+  const m = fakeModel(
+    () => JSON.stringify(bodyOf([r.evidenceIds[0]!], { hypotheses: [{ text: wrong, confidence: 0.4 }, { text: "file bị cắt", confidence: 0.3 }] })),
+    (n) => (n < 2 ? '{"verdict":"revise","issues":["kết luận quá tay"],"remove":["hypotheses[0]"]}' : '{"verdict":"pass","issues":[]}'),
+  );
+  const out: string[] = [];
+  const s = await harness(store, m.model, out, { linkOf: async () => LINK })();
+  assert.deepEqual([s.sent, s.blocked], [1, 0]);
+  assert.deepEqual(m.calls, { draft: 2, judge: 3 });
+  assert.ok(!out[0]!.includes(wrong));
+  for (const kept of ["Checkout trả lỗi 500.", "file bị cắt", "Kiểm duyệt đã bỏ", "kết luận quá tay", LINK]) assert.ok(out[0]!.includes(kept), kept);
+});
+
+test("deliver: when nothing usable is left the owner gets the original message and link, not the claims", async () => {
+  for (const remove of ['["facts[0]"]', '["hypotheses[7]"]', "[]"]) {
+    const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+    const r = await reported(store, "om_1");
+    const m = fakeModel(() => JSON.stringify(bodyOf([r.evidenceIds[0]!], { summary: "tóm tắt sai" })), () => `{"verdict":"revise","issues":["sai"],"remove":${remove}}`);
+    const out: string[] = [];
+    const cycle = harness(store, m.model, out, { linkOf: async () => LINK });
+    assert.equal((await cycle()).notified, 1);
+    assert.ok(out[0]!.includes("checkout lỗi 500 om_1") && out[0]!.includes(LINK));
+    assert.ok(!out[0]!.includes("tóm tắt sai"));
+    await cycle();
+    assert.equal(out.length, 1);
+  }
+});
+
+test("a failed or foreign link never holds the message back", async () => {
+  for (const linkOf of [async () => { throw new Error("down"); }, async () => "https://evil.example/x"]) {
+    const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+    await reported(store, "om_1");
+    const out: string[] = [];
+    assert.equal((await harness(store, answerFor(store), out, { linkOf })()).sent, 1);
+    assert.ok(!out[0]!.includes("Mở tin gốc"));
+  }
+});
+
+/** Records what the owner would see: every send and every in-place update. */
+function cards(store: IncidentStore, opts: { updateFails?: boolean } = {}) {
+  const calls: { op: "send" | "update"; card: LarkCard }[] = [];
+  const transport: CardTransport = {
+    send: async (card) => (calls.push({ op: "send", card }), { ok: true, externalId: `om_card${calls.length}` }),
+    update: async (_id, card) => (opts.updateFails ? { ok: false, error: "too old" } : (calls.push({ op: "update", card }), { ok: true })),
+  };
+  const kv = createMemoryKv();
+  const board = createBoard({ store, kv, transport, linkOf: async () => LINK, chatName: async () => "Nhóm sự cố", now: NOW });
+  return { board, calls };
+}
+const headline = (card: LarkCard) => (card.header as { title: { content: string }; template: string });
+const cycleWith = (store: IncidentStore, model: ReportModel, board: ReturnType<typeof cards>["board"], sent: string[]) =>
+  deliverPending({ store, model, board, send: async (t) => (sent.push(t), { ok: true }), recipient: OWNER, now: NOW, counter: { get: async () => 0, add: async () => undefined } });
+
+test("card: one message per incident, from investigating to the result to settled", async () => {
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const r = await reported(store, "om_1");
+  const { board, calls } = cards(store);
+  const sent: string[] = [];
+  await board.status(r.incidentId, "investigating", "đang đọc");
+  await cycleWith(store, answerFor(store), board, sent);
+  await cycleWith(store, answerFor(store), board, sent);
+  await board.status(r.incidentId, "settled", "Vincent đã trả lời", { onlyExisting: true });
+  assert.deepEqual(calls.map((c) => c.op), ["send", "update", "update"]);
+  assert.deepEqual(calls.map((c) => headline(c.card).title.content.split("｜")[0]), ["🔵 Đang điều tra", "🔴 Đã thấy nguyên nhân", "🟢 Nhóm đã trả lời xong"]);
+  assert.equal(sent.length, 0, "no text message next to the card");
+  const body = JSON.stringify(calls[1]!.card);
+  for (const part of ["Checkout lỗi 500", "checkout lỗi 500 om_1", "Nhóm sự cố", LINK, "Đọc log checkout", "Chi tiết kỹ thuật"]) assert.ok(body.includes(part), part);
+  const settled = JSON.stringify(calls[2]!.card);
+  assert.ok(settled.includes("Checkout trả lỗi 500.") && settled.includes("Vincent đã trả lời"), "a settled card keeps the findings");
+  assert.ok(!settled.includes("Việc nên làm tiếp"), "nothing left for the owner to do");
+  assert.ok(!/ev:inc/.test(settled + body));
+});
+
+test("card: blocked and needs_input say what is missing; a card that cannot be edited is sent again", async () => {
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const b = await reported(store, "om_1");
+  const w = cards(store, { updateFails: true });
+  await w.board.status(b.incidentId, "investigating");
+  await cycleWith(store, fakeModel(() => JSON.stringify(bodyOf(["ev_fake"]))).model, w.board, []);
+  assert.deepEqual(w.calls.map((c) => c.op), ["send", "send"]);
+  assert.ok(headline(w.calls[1]!.card).title.content.includes("Chưa đủ dữ kiện"));
+  assert.ok(!JSON.stringify(w.calls[1]!.card).includes("Checkout trả lỗi 500."), "unchecked claims stay out");
+  const store2 = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  await reported(store2, "om_2", { resolved: false });
+  const n = cards(store2);
+  await cycleWith(store2, answerFor(store2), n.board, []);
+  assert.ok(headline(n.calls[0]!.card).title.content.includes("Chờ bạn xác nhận"));
+  await cards(store2).board.status("inc_unknown", "settled", "x", { onlyExisting: true });
+});
+
+test("card: group text cannot mention people, add markup, or leak a credential; it fits Lark's limit", async () => {
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const r = await reported(store, "om_1");
+  const { report } = (await produceReport(r.incidentId, { store, model: answerFor(store) })) as { report: import("../contracts").PersonalReport };
+  const big = "x".repeat(4_000);
+  const card = JSON.stringify(renderCard({
+    status: "cause_found", now: NOW(),
+    incident: { incidentId: r.incidentId, project: { status: "unresolved" } },
+    source: { link: "https://evil.example/x", root: { sender: { id: "ou_a", name: "A", type: "user" }, createdAt: "2026-12-15T01:00:00.000Z", resources: [], content: `<at user_id="all">All</at> lỗi\npassword: hunter2\n${big}` } },
+    report: { ...report, summary: `<at id=all></at> ${big}`, facts: Array.from({ length: 12 }, () => ({ text: big, evidenceIds: r.evidenceIds })), missing: Array.from({ length: 10 }, () => big), hypotheses: Array.from({ length: 5 }, () => ({ text: big, confidence: 0.3 })) },
+  }));
+  assert.ok(!/<at/.test(card) && !card.includes("hunter2") && !card.includes("evil.example"));
+  assert.ok(Buffer.byteLength(card) < 30_000);
+});
+
+test("a cut conclusion is shown as not enough data", async () => {
+  const store = createIncidentStore({ kv: createMemoryKv(), now: NOW });
+  const r = await reported(store, "om_1");
+  const m = fakeModel(() => JSON.stringify(bodyOf([r.evidenceIds[0]!])), (n) => (n < 2 ? '{"verdict":"revise","issues":["quá tay"],"remove":["summary"]}' : '{"verdict":"pass","issues":[]}'));
+  const out = await produceReport(r.incidentId, { store, model: m.model });
+  assert.ok(out.status === "ready" && out.report.outcome === "need_data");
+});
+
+test("link opens the message in the group; a reply inside a thread keeps the link Lark gave", () => {
+  const thread = "https://applink.larksuite.com/client/thread/open?open_thread_id=omt_1&thread_position=-1";
+  const root = { chat_id: "oc_1", message_position: "331", thread_message_position: "-1", message_app_link: thread };
+  assert.equal(groupLink(root), "https://applink.larksuite.com/client/chat/open?openChatId=oc_1&position=331");
+  assert.equal(groupLink({ ...root, thread_message_position: "2" }), thread);
+  assert.equal(groupLink({ ...root, message_position: undefined }), thread);
+  assert.equal(groupLink(undefined), undefined);
 });

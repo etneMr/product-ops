@@ -85,7 +85,7 @@ Các subagent: `classify`, `find-bug`, `check-bug`, `prd-digest`, `summarize-rep
 | Lark Docs/chat/messages | Có qua `lark-cli`; send/reply có approval |
 | Lark monitored chats | Có polling user token, 30 phút |
 | Lark thread replies | Chưa có; thuộc Phase 2 trong plan |
-| Meegle | Read-only MCP; workspace mặc định `onjs37` |
+| Meegle | Read-only MCP; workspace mặc định `onjs37`. `npm run day` đọc chat Meegle bot của owner mỗi 5 phút (`bot/lib/meegle-chat.ts`, từ 2026-12-28); webhook có sẵn nhưng tắt |
 | PRD | Kho PRD rag-be qua MCP `prd` (cần `PRD_TOKEN`, kho chạy ở `127.0.0.1:8790`, đổi bằng `PRD_SERVICE_URL`); nhánh điều tra gọi REST. Kho không dùng được thì quay về `prd-table`. `prd-digest` vẫn lập mục lục cũ |
 | Project registry | `projects` trong `host.kv` |
 | Source evidence | `trace-repo` (theo đường dẫn màn hình) |
@@ -244,7 +244,7 @@ Chưa làm, thuộc Phase 2: gọi `ingest`/`openIncident` từ `relay-runner.ts
 
 ## 6c. Phase 2: Lark thread ingestion, detection và aggregation — code xong 2026-12-15, đã chạy với Lark thật cùng ngày (§6e)
 
-Bật bằng `LARK_INCIDENT_PIPELINE=1` (mặc định tắt; khi tắt listener chạy y như cũ, mỗi tin một phiên).
+Bật bằng `LARK_INCIDENT_PIPELINE=1` (`npm run day` bật sẵn từ 2026-12-28, kèm trần điều tra ở README; các lệnh khác mặc định tắt; khi tắt listener chạy y như cũ, mỗi tin một phiên).
 
 | File | Nội dung |
 | --- | --- |
@@ -342,7 +342,7 @@ Luồng (`bot/lib/report/`): incident `reported` → `draft.ts` (1 lượt haiku
 - **Claim gate:** mọi fact phải trích evidence có thật với status `success`/`conflict`; evidence `missing`/`error` hay id bịa thì fact bị bỏ và chuyển sang `missing`; confidence bị hạ (tối đa 0.9, 0.3 nếu không có fact nào đỡ được); evidence của project khác, report không còn fact nào, hoặc còn dòng giống credential thì **chặn**.
 - **Gửi:** `REPORT_DELIVER=1` mới gửi, mặc định tắt (report vẫn được viết và lưu). DM bằng `lark-cli im +messages-send --as bot --user-id <open_id>` kèm `--idempotency-key`; gate bằng `claimDelivery(incident, reportVersion, recipient)`, gửi lỗi thì `finishDelivery` failed và chu kỳ sau thử lại. Thiếu `open_id` hợp lệ thì không gửi. Đã gửi thật (xem "Chạy thật" bên dưới).
 - **Chống dồn tin** (`REPORT_MAX_AGE_HOURS` 72, `REPORT_MAX_PER_CYCLE` 3, `REPORT_MAX_PER_DAY` 10): xem `docs/plans/phase-4-prep.md` §8. Chạy một lần mỗi vòng poll, sau khi mọi chat đã dispatch (`bot/lib/report/runtime.ts`, gọi từ `pollOnce`).
-- **needs_input** gửi một tin ngắn hỏi lại, một lần. **Report bị chặn** gửi một tin nêu lý do (không có nội dung report) và không thử lại cho tới khi điều tra lại.
+- **needs_input** gửi một tin ngắn hỏi lại, một lần. **Judge vẫn bắt lỗi sau lần viết lại** thì host bỏ đúng những chỗ judge nêu trong `remove`, cho judge kiểm lại (tối đa hai lần), rồi gửi phần còn lại kèm lưu ý. **Report bị chặn** (không cắt được, sai nền tảng, có credential) gửi một tin gồm tin gốc, link và lý do, không có nội dung report, và không thử lại cho tới khi điều tra lại. Mọi report có link mở tin gốc. **DM là một thẻ Lark cho mỗi incident** (`report/card.ts`, `report/board.ts`), sửa tại chỗ theo trạng thái: đang điều tra, đã thấy nguyên nhân, không phải lỗi, chưa đủ dữ kiện, chờ bạn xác nhận, nhóm đã trả lời xong, điều tra bị lỗi. `title` và `outcome` do model viết, judge kiểm; id thẻ lưu ở `ops/card/<incident>`. **Trả lời mới trên incident đã báo cáo**: trước khi điều tra lại, `bot/lib/answered.ts` hỏi model nhỏ xem nhóm đã trả lời xong chưa; xong thì khép lại, không tốn lượt điều tra và không gửi DM. Không rõ thì vẫn điều tra.
 - **PRD theo project:** nhánh `prd` chỉ lấy dòng PRD có tên project của incident (cùng luật bản đồ atlas, `nameNeedles`); project chưa resolve hoặc không có trong catalog thì `missing`, không đoán theo keyword.
 - Model: `bot/subagents/report/model.dev.local.json` nếu có, không thì dùng cấu hình `classify` (claude-plan haiku).
 - Xác minh: `npm run check` pass, `npm test` 152 test pass (18 test mới trong `report.test.ts`, 1 test PRD theo project), `agent-sdk validate` pass. Chạy haiku thật trên một incident tự dựng (không gửi): report đúng 8 mục, hai fact đều trích evidence, hypothesis 20%, phần thiếu liệt kê rõ.

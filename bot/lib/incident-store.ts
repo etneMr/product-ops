@@ -282,10 +282,12 @@ export function createIncidentStore(options: IncidentStoreOptions) {
    * Give a claimed batch back after a failed triage or send. It goes to
    * `pending` for the next poll, or to `failed` when the cap is reached.
    */
-  async function releaseBatch(key: string, error: string): Promise<ConversationBatch> {
+  async function releaseBatch(key: string, error: string, opts: { uncounted?: boolean } = {}): Promise<ConversationBatch> {
     return updateBatch(key, (b) => {
       if (b.status !== "dispatching" || b.claimedBy !== holder) return undefined;
       const lastError = error.slice(0, 300);
+      // Not the batch's fault (no budget, plan limit): waiting must never use up its attempts.
+      if (opts.uncounted) return { ...b, status: "pending", attempts: Math.max(0, b.attempts - 1), lastError, claimedBy: undefined };
       return b.attempts >= MAX_BATCH_ATTEMPTS
         ? { ...b, status: "failed", lastError, claimedBy: undefined }
         : { ...b, status: "pending", lastError, claimedBy: undefined };
