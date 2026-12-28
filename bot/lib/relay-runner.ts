@@ -27,8 +27,9 @@ import { planTriageModel, type TriageModel } from "./triage";
 
 /** im.message.receive_v1 is bot-only, so the user identity polls the chats instead. */
 const DEFAULT_POLL_MS = 30 * 60_000;
-/** `LARK_RELAY_POLL_MS` shortens the interval for terminal testing; below 10 s is ignored. */
-export const POLL_INTERVAL_MS = Number(process.env.LARK_RELAY_POLL_MS) >= 10_000 ? Number(process.env.LARK_RELAY_POLL_MS) : DEFAULT_POLL_MS;
+/** `LARK_RELAY_POLL_MS` shortens the interval for terminal testing; below 5 s is ignored. */
+const MIN_POLL_MS = 5_000;
+export const POLL_INTERVAL_MS = Number(process.env.LARK_RELAY_POLL_MS) >= MIN_POLL_MS ? Number(process.env.LARK_RELAY_POLL_MS) : DEFAULT_POLL_MS;
 const RETRY_DELAYS_MS = [10_000, 30_000, 60_000];
 const PAGE_SIZE = "50";
 const PAGE_LIMIT = "20";
@@ -706,7 +707,7 @@ async function tick(generation: number): Promise<void> {
       relayLog(
         count === 0
           ? "chưa theo dõi cuộc hội thoại nào. Chọn trong mục Cuộc hội thoại."
-          : `đang đọc ${count} cuộc hội thoại bằng user token, mỗi ${Math.round(POLL_INTERVAL_MS / 60_000)} phút`,
+          : `đang đọc ${count} cuộc hội thoại bằng user token, mỗi ${POLL_INTERVAL_MS >= 60_000 ? `${Math.round(POLL_INTERVAL_MS / 60_000)} phút` : `${Math.round(POLL_INTERVAL_MS / 1000)} giây`}`,
       );
     }
     s.phase = "ready";

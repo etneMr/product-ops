@@ -3,7 +3,7 @@
 //   npm run listen -- --list                      xem nhóm có thể theo dõi
 //   npm run listen -- --chat oc_xxx               theo dõi và chạy liên tục
 //   npm run listen -- --chat oc_xxx --once        một chu kỳ rồi thoát
-// Đặt LARK_RELAY_POLL_MS=60000 để poll mỗi phút (mặc định 30 phút).
+// Đặt LARK_RELAY_POLL_MS=60000 để poll mỗi phút (mặc định 30 phút, thấp nhất 5000).
 const { tsImport } = await import("tsx/esm/api");
 const { parseGateArgs, runGate } = await tsImport("../bot/lib/terminal-gate.ts", import.meta.url);
 

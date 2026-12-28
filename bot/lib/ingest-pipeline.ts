@@ -3,7 +3,7 @@ import { batchKey, hashOf, ingestionKey } from "./idempotency";
 import type { IncidentStore } from "./incident-store";
 import { chronological, type LarkRawMessage, normalizeLarkMessage, threadIdPattern } from "./lark-normalize";
 import { extractFeatures, flatFeatures, isMaterial, type ProjectKeywords } from "./signal-features";
-import { DEFAULT_THREAD_POLL, type FetchThreadPage, isThreadActive, pollThread, type ThreadPollConfig } from "./thread-poll";
+import { DEFAULT_THREAD_POLL, type FetchThreadPage, isThreadActive, pollThread, type ThreadPollConfig, type ThreadPollResult } from "./thread-poll";
 
 /**
  * Phase 2 host pipeline for one subscribed chat and one poll cycle:
@@ -48,6 +48,23 @@ export const MERGE_GAP_MS = 5 * 60_000;
 export const MERGE_SPAN_MS = 10 * 60_000;
 /** Deterministic open needs this many error signals plus exactly one known project. */
 const STRONG_ERROR_SIGNALS = 1;
+
+/** Threads read at the same time. Each read is one lark-cli process, so this also caps processes. */
+export const THREAD_READ_CONCURRENCY = 8;
+
+/** `Promise.allSettled` with at most `limit` calls in flight; results keep the input order. */
+async function settleLimited<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
+  const out: PromiseSettledResult<R>[] = new Array(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++;
+      [out[i]] = (await Promise.allSettled([run(items[i] as T)])) as [PromiseSettledResult<R>];
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
 
 export async function processChatPoll(input: ChatPollInput): Promise<ChatPollResult> {
   const { store, chatId, now } = input;
@@ -100,14 +117,21 @@ export async function processChatPoll(input: ChatPollInput): Promise<ChatPollRes
   const pollState = new Map<string, ThreadEntry["pagination"]>();
   const threadErrors: string[] = [];
   let threadsPolled = 0;
+  const active: ThreadEntry[] = [];
   for (const entry of threads) {
     priorSeen.set(entry.threadId, entry.seenReplyIds);
     if (!isThreadActive(entry, now)) {
       if (entry.active) await store.updateThread(chatId, entry.threadId, (cur) => (cur ? { ...cur, active: false } : undefined));
       continue;
     }
-    try {
-      const polled = await pollThread(entry, input.fetchThreadPage, config);
+    active.push(entry);
+  }
+  // Only the reads overlap; results are handled in thread order, so the outcome does not depend on which read ends first.
+  const reads = await settleLimited(active, THREAD_READ_CONCURRENCY, (entry) => pollThread(entry, input.fetchThreadPage, config));
+  for (const [i, entry] of active.entries()) {
+    const read = reads[i] as PromiseSettledResult<ThreadPollResult>;
+    if (read.status === "fulfilled") {
+      const polled = read.value;
       threadsPolled += 1;
       pollState.set(entry.threadId, polled.pagination);
       // Pages come newest first; reverse so ties keep the thread's own order.
@@ -115,8 +139,8 @@ export async function processChatPoll(input: ChatPollInput): Promise<ChatPollRes
         const msg = normalizeLarkMessage(raw, { ...base, threadId: entry.threadId, ...(entry.rootMessageId ? { rootMessageId: entry.rootMessageId } : {}) });
         if (msg) normalized.push(msg);
       }
-    } catch (error) {
-      threadErrors.push(`${entry.threadId}: ${error instanceof Error ? error.message : String(error)}`);
+    } else {
+      threadErrors.push(`${entry.threadId}: ${read.reason instanceof Error ? read.reason.message : String(read.reason)}`);
     }
   }
 

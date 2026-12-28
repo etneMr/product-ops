@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createMemoryKv } from "@grok/agent-sdk/kv";
-import { applyBatch, applyClassification, groupOwed, processChatPoll } from "./ingest-pipeline";
+import { applyBatch, applyClassification, groupOwed, processChatPoll, THREAD_READ_CONCURRENCY } from "./ingest-pipeline";
 import { createIncidentStore, type IncidentStore } from "./incident-store";
 import { type LarkRawMessage, normalizeLarkMessage, parseLarkTime } from "./lark-normalize";
 import { extractFeatures, isAckOnly, isMaterial } from "./signal-features";
@@ -279,6 +279,36 @@ test("one failing thread does not stop the others; inactive threads are not poll
   await poll([]);
   assert.deepEqual(server.calls, []);
   assert.equal((await store.getThread(CHAT, "omt_2"))?.active, false);
+});
+
+test("threads are read in parallel up to the limit, every thread is read, and one failure stays alone", async () => {
+  const { store, server } = setup();
+  const count = THREAD_READ_CONCURRENCY * 2 + 3;
+  const roots = Array.from({ length: count }, (_, i) => raw(`om_r${i}`, "xin chào", { thread_id: `omt_${i}` }));
+  roots.forEach((root, i) => server.set(`omt_${i}`, [root, raw(`om_a${i}`, `trả lời ${i}`)]));
+  server.failing.add("omt_3");
+  let inFlight = 0;
+  let peak = 0;
+  const fetchThreadPage: FetchThreadPage = async (threadId, token) => {
+    inFlight += 1;
+    peak = Math.max(peak, inFlight);
+    // Later threads finish first, so a result stored by finish order would land on the wrong thread.
+    await new Promise((done) => setTimeout(done, 20 - Number(threadId.slice(4)) / 2));
+    try {
+      return await server.fetch(threadId, token);
+    } finally {
+      inFlight -= 1;
+    }
+  };
+  const res = await processChatPoll({ store, chatId: CHAT, chatMessages: roots, fetchThreadPage, projects: PROJECTS, now: new Date("2026-12-15T03:00:00.000Z"), baseline: true });
+  assert.equal(peak, THREAD_READ_CONCURRENCY);
+  assert.equal(res.threadsPolled, count - 1);
+  assert.deepEqual(res.threadErrors, ["omt_3: permission denied"]);
+  for (let i = 0; i < count; i += 1) {
+    const seen = (await store.getThread(CHAT, `omt_${i}`))!.seenReplyIds;
+    assert.equal(seen.includes(`om_a${i}`), i !== 3, `omt_${i}`);
+    assert.ok(seen.every((id) => id === `om_a${i}` || id === `om_r${i}`), `omt_${i}`);
+  }
 });
 
 test("baseline read persists and registers threads but decides nothing", async () => {
