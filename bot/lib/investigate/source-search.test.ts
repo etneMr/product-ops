@@ -152,7 +152,8 @@ test("source branch: text seen only in an image, or an odd link, still sends the
   assert.equal(calls, 1, "chữ chỉ có trong tài liệu thì vẫn đọc code");
 
   // Đọc code quá giờ hoặc lỗi thì vẫn giữ kết quả grep, và nói phần nào chưa đọc.
-  const slow = await runBranch({ branch: sourceBranch({ repoPath: async () => dir, locate: async () => [], searchDeadlineMs: 200, search: () => new Promise(() => undefined) }), incident, messages: [msg("nút cuộn không ẩn")], project: "p1", evidence: [ev("image", 'ô nhập "Write a message"')], now: NOW });
+  // Hạn phải dư cho git grep khi cả bộ test chạy song song: còn dưới nửa hạn thì branch báo "không đủ thời gian", không phải "hết giờ".
+  const slow = await runBranch({ branch: sourceBranch({ repoPath: async () => dir, locate: async () => [], searchDeadlineMs: 3_000, search: () => new Promise(() => undefined) }), incident, messages: [msg("nút cuộn không ẩn")], project: "p1", evidence: [ev("image", 'ô nhập "Write a message"')], now: NOW });
   assert.deepEqual(slow.map((e) => e.status), ["success"]);
   assert.match(slow[0]!.excerpt, /src\/ui\.ts:1/);
   assert.match(slow[0]!.provenance, /phần chưa đọc được: p1: hết giờ đọc code/);

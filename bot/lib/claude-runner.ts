@@ -318,6 +318,9 @@ export function childEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     ...env,
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+    // Lượt im lặng lâu thì CLI tự chèn "say in a few words what you're doing", và cửa ngõ viết câu đó vào đầu câu trả lời.
+    CLAUDE_CODE_SILENT_TURN_REMINDER_TURNS: "100000",
+    CLAUDE_CODE_SILENT_TURN_REMINDER_SECONDS: "86400",
     ENABLE_TOOL_SEARCH: "false",
     MAX_MCP_OUTPUT_TOKENS: "100000",
     MCP_TOOL_TIMEOUT: String(60 * 60_000),

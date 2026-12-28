@@ -192,6 +192,8 @@ test("arguments never open an unrestricted shell, and the child gets no product 
   const env = childEnv({ PATH: "/bin", ANTHROPIC_API_KEY: "a", MEEGLE_MCP_TOKEN: "b", PRD_TOKEN: "c", BIFROST_API_KEY: "d", CLAUDE_CODE_OAUTH_TOKEN: "giữ", CLAUDECODE: "1" });
   assert.deepEqual(["ANTHROPIC_API_KEY", "MEEGLE_MCP_TOKEN", "PRD_TOKEN", "BIFROST_API_KEY", "CLAUDECODE"].filter((key) => key in env), []);
   assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, "giữ");
+  // Lời nhắc của CLI khi lượt im lặng lâu làm cửa ngõ mở đầu bằng "Mình đang gửi kết quả…".
+  assert.ok(Number(env.CLAUDE_CODE_SILENT_TURN_REMINDER_TURNS) > 1_000 && Number(env.CLAUDE_CODE_SILENT_TURN_REMINDER_SECONDS) > 3_600);
 });
 
 test("tool host: a closed turn or an unknown role is refused; union schemas become one object", async (t) => {
