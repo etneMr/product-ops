@@ -1,4 +1,5 @@
 import type { IncomingMessage } from "../contracts";
+import { linkShapes } from "./link-shape";
 
 /**
  * Pure helpers for the Grafana log lookup: what to look for (identifiers), when an id was created,
@@ -66,6 +67,8 @@ export function identifiers(messages: readonly IncomingMessage[], max = 4): stri
     for (const re of ID_PATTERNS) for (const hit of m.content.matchAll(re)) out.add(hit[1] ?? hit[0]);
     for (const hit of m.content.matchAll(QUOTED_ERROR)) if (/error|exception|fail|invalid|timeout|denied|lỗi/i.test(hit[1]!)) out.add(hit[1]!.trim());
   }
+  // A link can carry the id in encoded form, for example the site code of a widget link.
+  for (const link of linkShapes(messages)) for (const id of link.ids) out.add(id);
   return [...out].slice(0, max);
 }
 

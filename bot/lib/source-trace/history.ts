@@ -10,10 +10,14 @@ export type History = {
   lastChangedBy?: Commit;
   windowCommits: Commit[];
   inDeployRef: DeployState;
+  /** Tag đã so. Suy ra từ tag phát hành trên máy, không phải bằng chứng prod đang chạy bản đó. */
+  release?: Release;
   /** commit-đưa-vào: pickaxe tìm ra điểm xuất hiện; nghi-vấn: chỉ có commit đổi gần nhất/trong cửa sổ. */
   confidence: "commit-đưa-vào" | "nghi-vấn" | "không-rõ";
   notes: string[];
 };
+
+export type Release = { name: string; date: string };
 
 const FIELD = "\x1f";
 const FORMAT = `--format=%H${FIELD}%an${FIELD}%cI${FIELD}%s`;
@@ -71,6 +75,18 @@ export async function inDeploy(repo: string, sha: string, deployRef?: string): P
   }
 }
 
+const RELEASE_TAG = /^release-v\d+\.\d+\.\d+$/;
+
+/** Tag phát hành mới nhất trên máy, tạo trước lúc báo lỗi nếu biết giờ báo. Không fetch nên có thể cũ hơn remote. */
+export async function latestRelease(repo: string, before?: Date): Promise<Release | undefined> {
+  const { stdout } = await runGit(repo, ["tag", "--list", "release-v*", "--sort=-creatordate", `--format=%(refname:short)${FIELD}%(creatordate:iso-strict)`]);
+  const tags = stdout.split("\n").flatMap((line) => {
+    const [name, date] = line.split(FIELD);
+    return name && date && RELEASE_TAG.test(name) ? [{ name, date }] : [];
+  });
+  return before ? tags.find((t) => Date.parse(t.date) <= before.getTime()) : tags[0];
+}
+
 export type TraceInput = { file: string; line?: number; needle?: string; reportedAt?: Date; deployRef?: string; /** Commit/ref để đọc lịch sử; mặc định HEAD của cây đang đọc. */ rev?: string };
 
 export async function traceRegion(repo: string, input: TraceInput): Promise<History> {
@@ -96,14 +112,15 @@ export async function traceRegion(repo: string, input: TraceInput): Promise<Hist
   }
   if (input.reportedAt) result.windowCommits = (await step("cửa sổ thời gian", () => windowCommits(repo, input.file, input.reportedAt!, 14, input.rev))) ?? [];
   const probe = result.introducedBy ?? result.lastChangedBy;
-  if (probe) result.inDeployRef = await inDeploy(repo, probe.sha, input.deployRef);
+  if (!input.deployRef) result.release = await step("tag phát hành", () => latestRelease(repo, input.reportedAt));
+  if (probe) result.inDeployRef = await inDeploy(repo, probe.sha, input.deployRef ?? result.release?.name);
   return result;
 }
 
 export function formatHistory(h: History): string {
   const c = (x: Commit) => `${x.sha7} ${x.date.slice(0, 10)} ${x.subject}${x.pr ? ` (PR ${x.pr})` : ""} — ${x.author}`;
   return [
-    `Độ tin cậy: ${h.confidence}; đã vào bản deploy: ${h.inDeployRef}`,
+    `Độ tin cậy: ${h.confidence}; đã vào bản deploy: ${h.inDeployRef}${h.release ? ` (so với ${h.release.name}, ${h.release.date.slice(0, 10)}; suy từ tag trên máy, chưa chứng minh prod chạy bản này)` : ""}`,
     h.introducedBy ? `Đưa vào: ${c(h.introducedBy)}` : undefined,
     h.lastChangedBy ? `Sửa gần nhất: ${c(h.lastChangedBy)}` : undefined,
     h.windowCommits.length ? `Đổi trong 14 ngày trước lúc báo:\n${h.windowCommits.map((x) => `  - ${c(x)}`).join("\n")}` : undefined,

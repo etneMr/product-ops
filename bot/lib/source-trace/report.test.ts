@@ -15,6 +15,8 @@ test("codeTraceLines: dòng truy vết do host dựng, không đoán khi thiếu
   assert.equal(lines.length, 1);
   assert.match(lines[0]!, /^close\.go:2 \(cs-chat-rpc @ main@71b7735 \(2026-12-15\)\) — đưa vào bởi d30ffd4/);
   assert.match(lines[0]!, /tin cậy: commit-đưa-vào; đã deploy: unknown; 1 commit đổi trong 14 ngày.*\[e1\]$/);
+  const tagged = codeTraceLines([ev({ excerpt: "Lịch sử close.go:2\nĐộ tin cậy: nghi-vấn; đã vào bản deploy: no (so với release-v1.2.3, 2026-12-10; suy từ tag trên máy, chưa chứng minh prod chạy bản này)" })]);
+  assert.match(tagged[0]!, /đã deploy: no theo tag release-v1\.2\.3 \(2026-12-10\)/);
 });
 
 test("renderReport: có mục Truy vết code khi có codeTrace, không thì bỏ", () => {

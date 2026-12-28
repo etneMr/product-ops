@@ -108,6 +108,8 @@ export type LookupDeps = {
   gate?: Gate;
   audit?: Audit;
   cache?: Map<string, Page>;
+  /** Stop searching once the lines read so far (routine ones included) answer this: the budget left is for the next question. */
+  enough?: (rows: readonly LogRow[]) => boolean;
 };
 
 /** The longest span this request may read, and whether the caller asked for all of it. */
@@ -223,6 +225,8 @@ export async function lookupLogs(mcp: McpReader, req: LogRequest, deps: LookupDe
     deps.signal?.throwIfAborted();
     const message = error instanceof Error ? error.message : String(error);
     if (/unauthori[sz]ed|forbidden|\b40[13]\b/i.test(message)) throw error;
+    // Trang HTML là của cổng mạng, không phải của Grafana: gọi thêm cũng bị chặn như vậy.
+    if (/<!doctype html|<html/i.test(message)) throw new Error("Grafana không tới được: cổng mạng trả trang HTML thay vì dữ liệu (kiểm VPN hoặc mạng công ty)");
     failures += 1;
     gaps.push(`${label}: ${message}`);
     // Never retried: a query that timed out or hit a limit is one the server should not see again.
@@ -325,6 +329,7 @@ export async function lookupLogs(mcp: McpReader, req: LogRequest, deps: LookupDe
       foundAt ??= from;
       foundTier ??= tier;
     }
+    if (deps.enough?.([...rows.values(), ...noisy.values()])) break;
   }
   if (answered === 0 && failures > 0) throw new Error(gaps[0] ?? "Grafana không đọc được");
 

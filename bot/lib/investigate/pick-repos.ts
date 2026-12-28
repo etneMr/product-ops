@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import * as z from "zod/v4";
+import { ClaudeLimitError } from "../claude-limit";
 import type { EvidenceItem, IncomingMessage } from "../contracts";
 import { redactSecrets, stripRich } from "./redact";
 import type { SearchRepo } from "./branches/source-search";
@@ -73,7 +74,7 @@ export function acceptPicks(text: string, map: RepoMap): SearchRepo[] {
   }
 }
 
-/** An empty result (no map, unsure or failing model) leaves the caller on the project's own repository. */
+/** An empty result (no map, unsure or failing model) leaves the caller on the project's own repository. Out of Claude quota is not empty: nobody has looked yet. */
 export function repoPicker(model: Model | undefined, map: RepoMap | undefined = loadRepoMap(), chatName?: (chatId: string) => Promise<string | undefined>) {
   return async (input: { messages: readonly IncomingMessage[]; evidence: readonly EvidenceItem[] }): Promise<SearchRepo[]> => {
     if (!model || !map) return [];
@@ -81,7 +82,8 @@ export function repoPicker(model: Model | undefined, map: RepoMap | undefined = 
       const ids = [...new Set(input.messages.map((m) => m.chatId))];
       const names = chatName ? (await Promise.all(ids.map((id) => chatName(id).catch(() => undefined)))).filter((n): n is string => !!n) : [];
       return acceptPicks(await model(systemPrompt(map), pickRequest(input.messages, input.evidence, map, names)), map);
-    } catch {
+    } catch (error) {
+      if (error instanceof ClaudeLimitError) throw error;
       return [];
     }
   };

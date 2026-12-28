@@ -181,3 +181,12 @@ Luồng tự động mới, cho báo lỗi không có id: `reportedCid` và `rep
 - Sửa thêm: nhiều request gộp một query (trước đó chỉ theo 2 request gần giờ nhất, bỏ sót request lỗi lúc 18:24:42); cửa sổ lần theo trace thêm 30 giây sau dòng cuối vì request có thể chạy hơn 10 giây; request nào chưa lần theo thì ghi vào `gaps`.
 - Hết ngân sách trace trước khi sang giờ thứ hai là lỗi đã gặp khi thử: nâng từ 2 lên 4.
 - Cách làm chắc hơn: BE ghi `cid` vào `rpc status_error` và `rpc biz_error`; khi đó tìm theo hai chữ này, không cần model chọn method.
+
+## 12. Từ mã khách sang hội thoại (2026-12-25)
+
+Người báo lỗi hay đưa `visitor_uid` nhưng gọi là "conversation ID". Tra mã đó chỉ ra dòng phía khách, không ra dòng đóng hội thoại. Giờ nhánh đọc các dòng tìm được, lấy `conv_id` nằm cùng dòng với mã đã tra (`linkedConversations`), rồi tra thêm đúng một lần theo `conv_id` đó.
+
+- Hai lần tra dùng chung một ngân sách. Lần đầu dừng sớm khi đã thấy `conv_id`, để còn phần cho lần sau.
+- Không thấy `conv_id` cùng dòng thì không đoán.
+- Cổng mạng trả trang HTML (chưa bật VPN hoặc mạng công ty) thì nhánh dừng ngay và nói rõ như vậy, không gọi tiếp.
+- Mới kiểm bằng log giả. Chưa chạy lại trên log thật: ngày 2026-12-25 máy này không tới được Grafana.

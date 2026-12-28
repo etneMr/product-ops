@@ -38,3 +38,15 @@ export function projectsForChat<T extends { id: string; name?: string }>(all: re
   });
   return picked.length > 0 ? picked : [...all];
 }
+
+/**
+ * Projects the collected evidence may resolve to: the chat's own list, or the whole catalog when the chat has none.
+ * A description written for one chat still says what the project is, so it is used everywhere.
+ */
+export function projectChoices<T extends { id: string; name?: string }>(all: readonly T[], chatId: string, map: ChatProjectMap = loadChatProjects()): (T & { name: string; hint?: string })[] {
+  const hints = new Map(Object.values(map).flat().flatMap((e) => (e.hint ? [[e.project.toLowerCase(), e.hint] as const] : [])));
+  return projectsForChat(all, chatId, map).map((p) => {
+    const hint = p.hint ?? hints.get((p.name ?? p.id).toLowerCase()) ?? hints.get(p.id.toLowerCase());
+    return { ...p, name: p.name ?? p.id, ...(hint ? { hint } : {}) };
+  });
+}

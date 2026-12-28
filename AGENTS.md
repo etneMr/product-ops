@@ -19,7 +19,10 @@ npm run claude-room -- --url http://127.0.0.1:3000/product-ops "..."
 npm run claude-eval -- --attempts 3
 ```
 
-Đường Claude (`scripts/claude-runtime.json`) cần server đang chạy. Nó dùng quota gói Claude, không dùng Cursor.
+Tới hết 7/1/2027 mọi lượt chạy bằng Claude (`bot/lib/claude-runner.ts`), không gọi Cursor. Model từng vai và ngày
+kết thúc ở `scripts/claude-runtime.json`; thêm agent mới thì thêm một dòng ở đó. SDK được vá bởi `npm run patch`.
+
+`claude-room` và `claude-eval` là đường Claude cũ, cần server đang chạy.
 
 Chạy workflow, từng agent, test, và debug bằng terminal:
 `.cursor/skills/terminal-run/SKILL.md`. Chi tiết lệnh: `docs/terminal.md`.

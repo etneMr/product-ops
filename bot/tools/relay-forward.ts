@@ -5,6 +5,7 @@ import { larkBin, redact, withLarkProfile } from "../lib/lark-bin";
 import { OUTPUT_ID, sendAllowed, sendBlockReason } from "../lib/department";
 import { CLAUDE_CHANNEL } from "../lib/caller";
 import { onlySubagentOpen } from "../lib/open-subagent";
+import { claimSend, finishSend } from "../lib/relay-claim";
 import { relayDelivered, relayRunning } from "../lib/relay-runner";
 import { markKey, readMark } from "../lib/room-mark";
 import { listenerMessageHasId } from "../lib/session-text";
@@ -70,15 +71,15 @@ export default defineTool({
     if (!relayRunning()) {
       return { ok: false, ...base, error: "Listener chưa bật. Không gửi tin Lark." };
     }
-    const sentKey = `relay/sent/${input.messageId}`;
-    if ((await ctx.host.kv.get(sentKey)) !== undefined) {
-      relayDelivered(input.messageId, "skipped", "đã gửi trước đó");
-      return { ok: true, ...base, duplicate: true, reason: "duplicate" };
-    }
     const bin = larkBin();
     if (!bin) {
       relayDelivered(input.messageId, "failed", "không thấy lark-cli");
       return { ok: false, ...base, error: "Chưa có lark-cli trên máy này." };
+    }
+    const claim = await claimSend(ctx.host.kv, input.messageId);
+    if (claim !== "mine") {
+      relayDelivered(input.messageId, "skipped", claim === "sent" ? "đã gửi trước đó" : "lần gửi trước chưa rõ kết quả, không gửi lại");
+      return { ok: true, ...base, duplicate: true, reason: claim === "sent" ? "duplicate" : "lần gửi trước chưa rõ kết quả, không gửi lại" };
     }
     const output = await run(bin, [
       "api",
@@ -99,11 +100,11 @@ export default defineTool({
     ]);
     const detail = redact(`${output.stdout}\n${output.stderr}`).slice(0, 2_000);
     const sent = output.code === 0 && /"code"\s*:\s*0|"ok"\s*:\s*true/.test(output.stdout);
+    await finishSend(ctx.host.kv, input.messageId, sent);
     if (!sent) {
       relayDelivered(input.messageId, "failed", `lark-cli mã ${output.code}`);
       return { ok: false, ...base, error: `lark-cli trả lỗi. ${detail}` };
     }
-    await ctx.host.kv.put(sentKey, { at: Date.now() });
     relayDelivered(input.messageId, "sent");
     return { ok: true, delivered: true, messageId: input.messageId };
   },

@@ -10,7 +10,9 @@ import { loadRpcMethods, logQueryPicker } from "./investigate/pick-log-query";
 import { loadRepoMap, repoPicker } from "./investigate/pick-repos";
 import { claudeSourceSearcher, claudeImageDescriber, claudeVideoDescriber, larkImageDownloader, larkVideoDownloader, swiftFrameExtractor } from "./investigate/image-reader";
 import { investigate } from "./investigate/coordinator";
+import { projectResolver } from "./investigate/resolve-project";
 import type { McpReader } from "./investigate/branches/meegle";
+import { prdProjectKey, prdServiceFromEnv } from "./prd-service";
 import { loadPrdDigest, type PrdFiles } from "./prd-store";
 import { processChatPoll } from "./ingest-pipeline";
 import { createIncidentStore, type IncidentStore } from "./incident-store";
@@ -19,7 +21,7 @@ import type { LarkRawMessage } from "./lark-normalize";
 import { relayHeader } from "./relay-targets";
 import type { ProjectKeywords } from "./signal-features";
 import type { ThreadPage } from "./thread-poll";
-import { projectsForChat } from "./chat-projects";
+import { projectChoices, projectsForChat } from "./chat-projects";
 import { reportRound } from "./report/runtime";
 import { planTriageModel, type TriageModel } from "./triage";
 
@@ -468,25 +470,30 @@ async function isGitRepo(dir: string | undefined): Promise<boolean> {
   }
 }
 
-/** Coordinator bound to this runtime. PRD and Meegle are not reachable from the listener. */
+/** Coordinator bound to this runtime. `candidate/cli.ts` measures this same flow: a step added here belongs there too, and the other way round. */
 function investigator(s: State): ((incidentId: string) => Promise<{ state: string }>) | undefined {
   const store = s.store;
   if (!investigationEnabled() || !store) return undefined;
   const files = s.files;
+  const prdRows = async () => (files ? (await loadPrdDigest(files)).rows : []);
+  const prdService = prdServiceFromEnv();
   const adapters = createAdapters({
     source: { repoPath: (p) => catalogRepo(s, p), locate: gitLocator, pin: (r) => pinRepo(r), repoByName: async (id) => loadRepoMap()?.repos.find((r) => r.id === id), search: claudeSourceSearcher(), extraRepos: async () => loadSourceRepos(), pickRepos: repoPicker(planTriageModel(60_000), loadRepoMap(), async (id) => (await loadDirectory(s))?.chats.find((c) => c.chatId === id)?.name), projectName: (p) => catalogName(s, p) },
     mcp: s.mcp,
     pickLogQuery: logQueryPicker(planTriageModel(60_000), loadRpcMethods()),
     image: { download: larkImageDownloader(), describe: claudeImageDescriber(), video: { download: larkVideoDownloader(), frames: swiftFrameExtractor(), describe: claudeVideoDescriber() } },
-    prd: files ? { loadRows: async () => (await loadPrdDigest(files)).rows, projectName: (p) => catalogName(s, p) } : undefined,
+    prd: files || prdService ? { loadRows: prdRows, projectName: (p) => catalogName(s, p), service: prdService } : undefined,
   });
+  const model = planTriageModel(60_000);
+  const resolveProject = model && projectResolver(model, async (chatId) => projectChoices(await catalogKeywords(s), chatId));
   return (incidentId) =>
     investigate(incidentId, {
       store,
       branches: adapters,
       loadMessages: (id) => store.incidentMessages(id),
-      prdMapped: async () => (files ? (await loadPrdDigest(files)).rows.length > 0 : false),
+      prdMapped: async (p) => (prdService !== undefined && prdProjectKey((await catalogName(s, p)) ?? "") !== undefined) || (await prdRows()).length > 0,
       sourceReady: async (p) => isGitRepo(await catalogRepo(s, p)),
+      resolveProject,
       sourceWithoutProject: !!loadRepoMap(),
       log: relayLog,
     });

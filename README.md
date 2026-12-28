@@ -21,7 +21,8 @@ Prompt của agent nằm ở `bot/instructions.md`. Hướng dẫn cho coding ag
 ## Yêu cầu
 
 - Node 22.13 trở lên. Không chạy CLI bằng Bun.
-- Tài khoản Cursor đã đăng nhập: `npx agent-sdk login`, hoặc biến `CURSOR_API_KEY`. Lượt chạy của model cần cái này.
+- Claude Code CLI (`claude`) trên `PATH`, đã `/login` bằng gói Claude. Tới hết 7/1/2027 mọi lượt chạy của model dùng cái này, xem [Model](#model-chỉ-dùng-claude-tới-hết-712027).
+- Sau thời điểm đó: tài khoản Cursor đã đăng nhập bằng `npx agent-sdk login`, hoặc biến `CURSOR_API_KEY`.
 - [`lark-cli`](https://www.npmjs.com/package/@larksuite/cli) trên `PATH` (hoặc đặt `LARK_CLI` là đường dẫn tới nó), đã `config init` cho app Lark và `auth login`.
 
 ## Cài đặt
@@ -36,6 +37,7 @@ Tạo `.env.local` ở gốc repo (đã có trong `.gitignore`):
 
 ```bash
 MEEGLE_MCP_TOKEN=<token MCP của Meegle>
+PRD_TOKEN=<token của kho PRD, tạo bằng `prd token create` trong repo rag-be>
 BIFROST_API_KEY=<key Bifrost, để tra log Grafana>
 ```
 
@@ -59,7 +61,28 @@ Mở `http://127.0.0.1:5173/`. Agent dev process tự nạp `.env.local`.
 npm run dev:quiet
 ```
 
+### Model: chỉ dùng Claude tới hết 7/1/2027
+
+Hạn mức tháng của Cursor đã hết và chỉ mở lại ngày 7/1/2027. Hạn mức này tính cho cả tài khoản, nên đổi sang model khác của Cursor vẫn bị chặn. Vì vậy trong thời gian này mọi lượt (DM, web, listener, lịch, `room`, `bench`, `eval`) chạy bằng `claude -p` trên quota gói Claude và không gọi Cursor.
+
+| Vai | Model | Lý do |
+| --- | --- | --- |
+| Cửa ngõ | sonnet | Chọn route, gọi đúng thứ tự agent, trả câu PRD và log |
+| `check-bug`, `tuner` | opus | Đọc source nhiều nơi rồi chứng minh; đọc nhiều case rồi viết plan |
+| `find-bug`, `prd-digest`, `coding`, `clarify` | sonnet | Nối log, giữ nguyên văn tài liệu dài, tìm đường chạy trong repo, tìm chỗ lệch PRD |
+| `classify`, `summarize-report`, `judge`, `output`, `lark-relay` | haiku | Đầu ra ngắn theo khuôn có sẵn |
+
+- `haiku`, `sonnet`, `opus` là bí danh: Claude CLI trên máy chọn phiên bản. CLI 2.1.348 dùng bản 5.5 cho cả ba.
+- Đổi model hoặc ngày kết thúc ở [`scripts/claude-runtime.json`](scripts/claude-runtime.json), rồi khởi động lại server. `until` là 15:00 ngày 8/1 giờ Việt Nam, tức hết 7/1 theo giờ Mỹ, vì Cursor không ghi múi giờ.
+- Qua `until`, lần khởi động server kế tiếp quay về model Cursor ghi trong `agent.ts`.
+- Trong hạn không có đường lùi về Cursor. Gói Claude hết hạn mức thì lượt báo `Gói Claude hết hạn mức: …` kèm giờ mở lại.
+- `repo-agent` cũng chỉ chạy `claude`, kể cả khi repo có `.cursor` hoặc người dùng nêu engine khác.
+- Bản chuyên môn đi nguyên văn: hook của host ([`bot/lib/claude-handoff.ts`](bot/lib/claude-handoff.ts)) tự chép báo cáo mới nhất trong lượt vào bản giao của `judge`, `output`, và chuyên môn làm lại. Cửa ngõ chỉ viết route, lần, verdict, bản yêu cầu. Trace ghi bản cửa ngõ viết, chưa có phần host chép. Route `coding` không dùng đường này.
+- `scripts/patch-claude-runner.mjs` nối [`bot/lib/claude-runner.ts`](bot/lib/claude-runner.ts) vào SDK, chạy ở `postinstall` và trước mỗi lệnh `npm run` có gọi model. Nâng SDK mà không nối được thì lệnh dừng với lỗi, không lặng lẽ quay về Cursor.
+
 ### Model riêng theo từng agent (`plan-model`)
+
+Trong thời gian chỉ dùng Claude, phần này chỉ còn tác dụng với `npm run bench -- classify`, triage, và report của listener.
 
 Mỗi subagent có thể chạy bằng model khác Cursor qua file `bot/subagents/<id>/model.dev.local.json` (Git bỏ qua). Thiếu file hoặc `enabled: false` thì agent dùng Cursor như cũ. Phase 0 mới bật cho `classify`; [mẫu cấu hình](bot/subagents/classify/model.dev.example.json).
 
@@ -73,13 +96,27 @@ Mỗi subagent có thể chạy bằng model khác Cursor qua file `bot/subagent
 
 Khởi động lại dev server sau khi sửa config. Thử riêng bằng `npm run bench -- classify "Tìm log lỗi đăng nhập."`. Khi bật, Cursor vẫn chạy cửa ngõ và một lượt ngắn của agent để gọi `plan-model` rồi ghi route; phần suy nghĩ do model riêng làm. Provider lỗi (hết quota, chưa đăng nhập) thì lượt dừng ở bước đó với dòng `Lỗi <agent>:`.
 
+## DM bot: điều tra, tái hiện, sửa
+
+```bash
+npm run dm
+```
+
+Nhắn thẳng cho bot trong Lark. Bot chỉ nghe owner; tin group và tin của người khác bị bỏ qua. Bật lại server thì bot đọc bù tin lỡ, tối đa 24 giờ.
+
+1. **"Điều tra lỗi này"**: đọc code, log, ticket; không sửa gì.
+2. **"Tái hiện"** (có thể trả lời ngay vào tin báo cáo): AI chạy trong repo viết một test làm lộ lỗi. Host tự chạy lại test hai lần rồi mới báo đã tái hiện hay chưa.
+3. **"Sửa đi"**: sửa tiếp trong đúng job đó, chạy lại đúng test đó, commit trên nhánh riêng. Không push, không mở PR.
+
+Mặc định việc diễn ra ngay trong checkout của bạn trên nhánh mới, và chỉ khi checkout không còn thay đổi chưa commit. Muốn tách ra thì nói "làm trong worktree riêng". Repo được tái hiện và sửa nằm ở `onlyRepos` trong [`repo-agents.json`](repo-agents.json); repo khác chỉ được đánh giá.
+
 ## Lark relay
 
 Lark chỉ đẩy event tin nhắn (`im.message.receive_v1`) cho bot. Để không phải thêm bot vào nhóm, `bot/lib/relay-runner.ts` đọc các cuộc hội thoại đang theo dõi bằng user token: cứ 30 phút chạy `lark-cli im +chat-messages-list --as user --start <mốc> --page-all` cho từng cuộc, rồi so `message_id` với danh sách đã thấy trong `host.kv`. Mỗi cuộc có mốc thời gian riêng (`relay/cursor/<chat_id>`), đọc lùi 2 phút để không hụt tin ở ranh giới. Lần đầu chỉ ghi mốc, không gửi tin cũ.
 
 Mỗi user message mới hiện mở một session riêng. Message đi qua gateway, `classify` và room; khi route/gate cho phép, `output` gọi `relay-forward` để gửi private summary cho owner. `lark-relay` không còn trực tiếp tóm tắt hoặc gửi tin.
 
-Listener hiện chưa đọc reply trong Lark thread, chưa group nhiều message thành incident và chưa chạy investigation dài. Thread discovery/polling là capability được lên kế hoạch trong [`docs/plans/proactive-investigation.md`](docs/plans/proactive-investigation.md), không phải hành vi hiện tại.
+Listener cũng đọc reply trong thread và gom các tin cùng một lỗi thành incident. Phần điều tra, viết report và DM cho owner mô tả ở [HANDOVER.md](HANDOVER.md) §6c–§6e.
 
 - User đã `lark-cli auth login` phải ở trong các cuộc hội thoại đó và có scope `im:message.group_msg:get_as_user`. Bot không cần ở trong nhóm.
 - Eval trong playground không gửi tin thật: `relay-forward` trả `reason: eval`.

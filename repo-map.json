@@ -1,9 +1,9 @@
 {
-  "$comment": "Nguồn duy nhất về repo của 2 bản WellyTalk. Bot chọn repo để đọc code từ file này (bot/lib/investigate/pick-repos.ts); trang docs/service-map.html sinh từ đây bằng `node scripts/repo-map-page.mjs`. kind: fe | be | shared | external (external = không có source).",
+  "$comment": "Nguồn duy nhất về repo của 2 bản WellyTalk. Bot chọn repo để đọc code từ file này (bot/lib/investigate/pick-repos.ts); trang docs/service-map.html sinh từ đây bằng `node scripts/repo-map-page.mjs`. kind: fe | be | shared | external (external = không có source). systems[].prd: mã dự án của bản đó trong kho PRD rag-be; không có thì kho không giữ PRD của bản đó.",
   "root": "~/StackTechProjects",
   "systems": [
     { "id": "old", "name": "Bản cũ", "signals": "Giao diện CS viết bằng Flutter; domain cs.wellytalk.com, chat.wellytalk.com, chat.textedge.net, chat-sdk.wellytalk.com, *.stacktech.org; script wellytalkSDK.js / wellyTalkSdk.min.js." },
-    { "id": "new", "name": "Bản refactor mới", "signals": "Workbench React trong wellytalk-monorepo; API /cs/v1, /passport/v1, /helpcenter/v1; domain *-web.wellytalk.com, *-apisix-gateway.wellytalk.com; CID, Passport." }
+    { "id": "new", "name": "Bản refactor mới", "prd": "wellytalk", "signals": "Workbench React trong wellytalk-monorepo; API /cs/v1, /passport/v1, /helpcenter/v1; domain *-web.wellytalk.com, *-apisix-gateway.wellytalk.com; CID, Passport." }
   ],
   "rules": [
     "Xét tên nhóm chat trước. Tên nhóm có 'refactor' (không phân biệt hoa thường): thường là bản mới.",

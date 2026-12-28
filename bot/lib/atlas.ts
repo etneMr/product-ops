@@ -12,7 +12,7 @@ const AGENTS = [
   },
   {
     id: "check-bug",
-    role: "Đối chiếu bug với source đã đưa.",
+    role: "Điều tra bug chưa có log qua source và log.",
     writesPrd: false,
   },
   {

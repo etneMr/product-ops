@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { eventTime, grafanaBranch, servicesFor } from "./branches/grafana";
+import { eventTime, grafanaBranch, linkedConversations, servicesFor } from "./branches/grafana";
 import type { McpReader } from "./branches/meegle";
 import { compactLine, GRAFANA_READ_TOOL, GRAFANA_SERVICES, GRAFANA_STATS_TOOL, loadGrafanaMap, logWindow, lookupLogs, type LookupDeps } from "./grafana";
 import { assertCheap, budgetFor, createGate, MAX_BYTES, type AuditEntry } from "./grafana-guard";
@@ -268,4 +268,39 @@ test("branch: a tenant and a time without an id are searched by method name, the
   // nothing to search for: not guessed
   await assert.rejects(grafanaBranch(mcp, deps()).run(ctx("cid 4650: 17:36")), /không tra Grafana/);
   assert.deepEqual(await branch.run(ctx("lỗi chung chung")), []);
+});
+
+test("branch: id khách dán là visitor_uid thì tra tiếp conv_id trong log của nó, chung một ngân sách", async () => {
+  const visitor = CONV;
+  const conv = "2133040990120821763";
+  const read = `x\t info \thydrate message read state\tvisitor_uid=${visitor}\tconv_id=${conv}\tcurrent_agent_uid=1980`;
+  const closed = `x\t info \tconversation closed\tagent_uid=1980\tconv_id=${conv}`;
+  const mcp = fake((c) => (c.logql.includes(conv) ? stream(closed) : c.logql.includes(visitor) ? stream(read) : EMPTY));
+  const branch = grafanaBranch(mcp, { ...deps(), pickRepos: async () => [{ id: "cs-chat-rpc" }] });
+  const run = (content: string) => branch.run({ messages: [{ content, deleted: false, createdAt: "2026-12-16T04:00:00Z" }], signal: new AbortController().signal } as never) as Promise<{ excerpt: string; reference: string }[]>;
+  const [finding] = await run(`conversation ID: ${visitor}, đóng lúc 2026-12-16 11:37+08:00`);
+  assert.match(finding!.excerpt, new RegExp(`trỏ tới conv_id ${conv}`));
+  assert.match(finding!.excerpt, /conversation closed.*agent_uid=1980/);
+  assert.match(finding!.reference, new RegExp(conv));
+  assert.ok(mcp.logs().length <= 10, "không vượt ngân sách của một báo lỗi");
+
+  const row = (text: string) => ({ time: "t", namespace: "n", text });
+  assert.deepEqual(linkedConversations([row(`conv_id=${conv}`), row(`"conversation_id":"${conv}"`)], [visitor]), [conv]);
+  assert.deepEqual(linkedConversations([row(`conv_id=${visitor}`)], [visitor]), []);
+  assert.deepEqual(linkedConversations([row(`conv_id=${conv}`), row("conversation closed")], [visitor]), [], "đã thấy sự kiện thì không tốn thêm truy vấn");
+});
+
+test("branch: tra tiếp conv_id lỗi thì vẫn giữ dòng đã đọc", async () => {
+  const conv = "2133040990120821763";
+  const mcp = fake((c) => (c.logql.includes(conv) ? new Error("timeout") : stream(`x\t info \tassign\tvisitor_uid=${CONV}\tconv_id=${conv}`)));
+  const branch = grafanaBranch(mcp, { ...deps(), pickRepos: async () => [{ id: "cs-chat-rpc" }] });
+  const [finding] = (await branch.run({ messages: [{ content: `${CONV} lúc 2026-12-16 11:37+08:00`, deleted: false, createdAt: "2026-12-16T04:00:00Z" }], signal: new AbortController().signal } as never)) as { excerpt: string }[];
+  assert.match(finding!.excerpt, /Chưa đọc được conv_id/);
+  assert.match(finding!.excerpt, /assign/);
+});
+
+test("cổng mạng trả trang HTML thì dừng ngay và nói rõ, không gọi tiếp", async () => {
+  const mcp = fake(() => new Error("Streamable HTTP error: Error POSTing to endpoint: <!DOCTYPE html>\n<html class=\"no-js\">"));
+  await assert.rejects(lookupLogs(mcp, FIND, deps()), /cổng mạng trả trang HTML/);
+  assert.equal(mcp.logs().length, 1);
 });

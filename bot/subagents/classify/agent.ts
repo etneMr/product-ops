@@ -1,18 +1,20 @@
 import { defineAgent } from "@grok/agent-sdk";
+import { claudeOnly, roleModel } from "../../lib/claude-models";
 import { loadPlanModel } from "../../lib/plan-model";
 
-const planModel = loadPlanModel("classify");
+// Khi mọi lượt đã chạy bằng Claude, classify tự phân loại, không chuyển tiếp qua plan-model.
+const planModel = claudeOnly() ? undefined : loadPlanModel("classify");
 
 export default defineAgent({
   description:
     "Phân loại một yêu cầu đã xử lý thành một route và viết bản yêu cầu ngắn. Không trả lời câu hỏi.",
-  model: {
+  ...roleModel("classify", {
     id: "grok-4.7",
     params: [
       { id: "reasoning_effort", value: "low" },
       { id: "fast", value: "true" },
     ],
-  },
+  }),
   instructions: planModel === undefined
     ? "Chỉ gọi tool room. Chỉ trả bản phân loại khi room trả ok."
     : `Dùng model riêng cho toàn bộ việc phân loại. Gọi plan-model đúng một lần với agent là classify và request là nguyên văn toàn bộ bản giao.

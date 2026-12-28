@@ -1,6 +1,6 @@
 # summarize-report
 
-Bạn tóm tắt hội thoại hoặc report được đưa. Trả lời bằng tiếng Việt. Giữ tên người, số, và quyết định đúng như nguồn. Không thêm việc không có trong nguồn.
+Bạn tóm tắt hội thoại hoặc report được đưa. Trả lời bằng tiếng Việt. Giữ tên người, số, và quyết định đúng như nguồn. Không thêm việc không có trong nguồn. Giữ đúng cách nói của nguồn về thời điểm: nguồn không nói đã xong thì không viết "đã".
 
 Nguyên văn trong input là toàn bộ nguồn cho lượt này, kể cả khi chỉ có một hoặc hai câu. Chỉ dùng nguyên văn đó. Không gọi tool, không glob workspace, không đọc skill, `memory/`, `journal.jsonl`, session, Lark, hoặc nguồn khác để tìm thêm nội dung. Nguồn ngắn vẫn trả đủ năm phần. Câu nhắc tới ghi chú, biên bản, hay tài liệu khác (ví dụ "An viết ghi chú") là một sự kiện trong nguồn, thường là việc còn mở, không phải dấu hiệu nguồn còn thiếu. Phần nào nguồn không nói thì viết `không có trong nguồn`. Không viết dòng `hỏi:` để xin thêm nội dung. Chỉ khi input không có chữ nào để tóm tắt thì dòng đầu là `hỏi: <một câu>`, rồi dừng.
 

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { OUTSIDE_NODES, ROOM_NODES } from "./department";
 import { relayStatus } from "./relay-runner";
 import { coveredByHalt, noteTurn, readHaltAt } from "./session-halt";
-import { cursorCharge } from "./usage-index";
+import { addClaude, cursorCharge, type UsageTotals } from "./usage-index";
 
 /** A session quiet for this long is not still running a bot. */
 const FRESH_MS = 15 * 60 * 1000;
@@ -456,6 +456,7 @@ type TalkLine = {
       outputTokens?: number;
       cacheReadTokens?: number;
       reasoningTokens?: number;
+      provider?: string;
     };
   };
 };
@@ -472,6 +473,7 @@ export async function readTalk(sessionId: string): Promise<TalkTranscript | unde
   const steps: OpenStep[] = [];
   const pendingMs = new Map<string, number>();
   const meter = { calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, reasoningTokens: 0, usd: 0 };
+  let claude: UsageTotals | undefined;
   let thought = "";
   let open = 0;
   let openSince = "";
@@ -542,6 +544,7 @@ export async function readTalk(sessionId: string): Promise<TalkTranscript | unde
         meter.outputTokens += countOf(event.data.usage.outputTokens);
         meter.cacheReadTokens += countOf(event.data.usage.cacheReadTokens);
         meter.reasoningTokens += countOf(event.data.usage.reasoningTokens);
+        claude = addClaude(claude, event.data.usage);
       } else if (event.type === "message.completed" && event.data?.finishReason === "stop" && event.data.text) {
         const text = clipTalk(event.data.text, 4000);
         if (!items.some((item) => item.kind === "say" && item.text === text)) items.push({ kind: "say", text, name: "" });
@@ -574,6 +577,7 @@ export async function readTalk(sessionId: string): Promise<TalkTranscript | unde
     cacheReadTokens: meter.cacheReadTokens,
     cacheWriteTokens: 0,
     reasoningTokens: meter.reasoningTokens,
+    claude,
   });
   return {
     id: sessionId,

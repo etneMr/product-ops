@@ -83,7 +83,7 @@ Ví dụ owner đưa: mask User ID (bug + chờ quyết định sản phẩm, PR
 
 Chạy thật trên forward của Group test (case ngôn ngữ chat Bengali hiện tiếng Anh): triage `bug` 0.90, đọc 4 ảnh, tự chọn `cs-frontend`, source search tìm ra các file cài đặt ngôn ngữ, báo cáo nêu đúng điều còn thiếu: logic phát hiện ngôn ngữ nằm ở backend, chưa có code BE.
 
-Giới hạn đã biết: PRD digest (`host.files`) và tìm Meegle theo triệu chứng chưa chạy trong CLI; listener production vẫn park incident chưa có project ở `needs_input` nên chưa dùng bộ chọn project; `cs-frontend` là Flutter dashboard nên việc chọn repo cho tin về visitor widget cần hint tốt hơn.
+Giới hạn đã biết: PRD digest (`host.files`) và tìm Meegle theo triệu chứng chưa chạy trong CLI; (đã sửa 2026-12-26: listener dùng cùng bộ chọn project với candidate); `cs-frontend` là Flutter dashboard nên việc chọn repo cho tin về visitor widget cần hint tốt hơn.
 
 ## 9. Trạng thái (2026-12-17): ĐÃ ĐÓNG
 
@@ -120,9 +120,32 @@ Số liệu dao động giữa các lần chạy (3 case, 1 lần mỗi case), c
 
 Chưa đạt: case 1 chưa kết luận "đúng thiết kế" ổn định; case 3 chưa ra đúng nguyên nhân bàn phím/`isAtBottom`.
 
+### 10.1. Chạy lại một case (2026-12-25)
+
+`om_local_widget_access_denied`, máy không tới được Grafana. Chỉ là một case, chưa nói được pipeline tốt hơn hay kém đi.
+
+- Repo đúng 3/3 lần. Loại, nguyên nhân, việc cần làm sai 3/3: pipeline tìm lỗi trong code mà không xét khả năng khách dán nguyên đoạn mẫu vào link. `check-bug` (đường DM) có bước soi dữ liệu khách đưa nên bắt được; brief báo cáo của pipeline chưa có bước đó.
+- Lần đầu báo cáo bị chặn vì judge coi "chưa rõ project" là "sai project". Đã nới đúng chỗ đó; hai lần sau đều ra báo cáo.
+- Năm case còn lại chưa có điểm: lượt chạy cả bộ bị hết hạn mức gói Claude giữa chừng nên đã bỏ. Giờ gặp hết hạn mức thì candidate dừng và không ghi vào `history.jsonl`.
+
+### 10.2. Bốn case sau khi vá (2026-12-26)
+
+Lượt `2026-12-26T10-44-07.814Z`: 4 case × 2 lần, cùng luồng với listener. Hai case cần log (HL8, Nguyệt Cầm) không chạy vì Cloudflare chặn máy này khi không có VPN.
+
+| Mục | Đúng | Một phần | Sai |
+| --- | --- | --- | --- |
+| Loại | 4 | 0 | 4 |
+| Repo | 8 | 0 | 0 |
+| Nguyên nhân | 0 | 5 | 3 |
+| Việc cần làm | 3 | 2 | 3 |
+
+- **Widget Access denied:** thấy được link bất thường nhưng chỉ khá lên ở một trong hai lần (nguyên nhân một phần, việc cần làm đúng). Lần kia nói link giải mã đúng dạng. Loại vẫn sai cả hai.
+- **Judge chặn 3/8 báo cáo:** widget một lần, mũi tên cuộn cả hai lần.
+- **Mất nháp:** project bị chọn thành `cs-frontend` cả hai lần, nên không có nhánh PRD. Báo cáo nói `main@5e46f75` có giữ nháp theo hội thoại, trái với đáp án: cần owner xem lại đáp án.
+
 ## 11. Đóng Phase 5 (2026-12-17)
 
-Đóng theo quyết định của owner dù điểm candidate chưa ổn định (§10). Chuyển sang giai đoạn sau, **chưa làm**:
+Đóng theo quyết định của owner dù điểm candidate chưa ổn định (§10). Chuyển sang giai đoạn sau; cả bốn việc đã làm ở Phase 6 và Phase 7 (2026-12-25):
 
 - Hàng rào và luồng sửa code theo lệnh DM (§3) và Phase 6 ([phase-6-source-trace.md](phase-6-source-trace.md)).
 - PRD/Meegle theo triệu chứng trong CLI candidate.

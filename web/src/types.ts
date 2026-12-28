@@ -95,6 +95,8 @@ export type UsageSession = {
   cacheWriteTokens: number;
   reasoningTokens: number;
   updatedAt: string;
+  /** Phần chạy bằng gói Claude, Cursor không trừ tiền. */
+  claude?: { inputTokens: number; outputTokens: number; cacheReadTokens: number };
 };
 
 export type RelayPhase = "stopped" | "starting" | "ready" | "exited";

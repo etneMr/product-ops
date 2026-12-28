@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { ClaudeLimitError } from "../claude-limit";
 import { acceptPicks, repoPicker, type RepoMap } from "./pick-repos";
 
 const map: RepoMap = {
@@ -19,6 +20,7 @@ test("repoPicker returns nothing when the model fails or there is no model", asy
   const input = { messages: [], evidence: [] };
   assert.deepEqual(await repoPicker(async () => { throw new Error("x"); }, map)(input), []);
   assert.deepEqual(await repoPicker(undefined, map)(input), []);
+  await assert.rejects(repoPicker(async () => { throw new ClaudeLimitError("5-hour limit"); }, map)(input), /hết hạn mức/, "chưa ai tìm thì không được báo là không thấy");
 });
 
 test("the chat name reaches the model", async () => {

@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as z from "zod/v4";
+import { ClaudeLimitError, isClaudeLimit } from "./claude-limit";
 import { isRoomRoute } from "./department";
 
 /**
@@ -120,7 +121,9 @@ export async function runCli({ command, args, input, cwd, env, timeoutMs }: CliR
       clearTimeout(timer);
       if (timedOut) return reject(new Error(`${command} quá ${timeoutMs} ms.`));
       if (code !== 0) {
-        const detail = (stderr.trim() || stdout.trim()).split("\n").slice(-3).join(" ").slice(0, 300);
+        const said = resultText(stdout);
+        if (said && isClaudeLimit(said)) return reject(new ClaudeLimitError(said));
+        const detail = (stderr.trim() || said || stdout.trim()).split("\n").slice(-3).join(" ").slice(0, 300);
         return reject(new Error(`${command} thoát mã ${code}${detail ? `: ${detail}` : ""}.`));
       }
       resolve(stdout);
@@ -131,6 +134,15 @@ export async function runCli({ command, args, input, cwd, env, timeoutMs }: CliR
 }
 
 const claudeResultSchema = z.object({ is_error: z.boolean(), result: z.string() });
+
+/** Câu lỗi trong JSON của `claude -p`: khi hỏng, CLI ghi nó ở stdout chứ không ở stderr. */
+function resultText(stdout: string): string | undefined {
+  try {
+    return claudeResultSchema.safeParse(JSON.parse(stdout)).data?.result;
+  } catch {
+    return undefined;
+  }
+}
 
 async function requestClaude(model: string, system: string, request: string, cwd: string, timeoutMs: number): Promise<string> {
   const stdout = await runCli({
@@ -159,6 +171,7 @@ async function requestClaude(model: string, system: string, request: string, cwd
   }
   const result = claudeResultSchema.safeParse(parsed);
   if (!result.success) throw new Error("claude trả JSON thiếu result.");
+  if (result.data.is_error && isClaudeLimit(result.data.result)) throw new ClaudeLimitError(result.data.result);
   if (result.data.is_error) throw new Error(`claude báo lỗi: ${result.data.result.slice(0, 300)}`);
   return result.data.result;
 }

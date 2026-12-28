@@ -24,7 +24,7 @@ Hai đường chạy model:
 
 `run` và `eval` không tự nạp `.env.local`. Các script `npm run room`, `npm run bench`, và `npm run eval` nạp file đó nếu biến chưa có trong môi trường. Không in giá trị secret.
 
-Lượt model cần Cursor credential: `CURSOR_API_KEY`, `CURSOR_API_KEY_FILE`, `CURSOR_SERVICE_ACCOUNT_KEY`, hoặc `agent-sdk login`.
+Tới hết 7/1/2027 lượt model chạy bằng `claude -p`: cần `claude` trên `PATH`, đã `/login` bằng gói Claude. Dòng `[claude] mọi lượt chạy bằng Claude tới …` lúc khởi động là dấu hiệu runner Claude đang bật. Sau đó lượt model cần Cursor credential: `CURSOR_API_KEY`, `CURSOR_API_KEY_FILE`, `CURSOR_SERVICE_ACCOUNT_KEY`, hoặc `agent-sdk login`.
 
 ## 2. Lệnh đã định nghĩa
 
@@ -39,6 +39,7 @@ Lượt model cần Cursor credential: `CURSOR_API_KEY`, `CURSOR_API_KEY_FILE`, 
 | `npm run room -- --message "…"` | Chạy workflow một lượt trên server tạm. |
 | `npm run bench -- <agent> …` | Chạy đúng một agent. |
 | `npm run trace -- <file.ndjson>` | Tóm tắt trace: agent, tool, token, câu cuối. |
+| `npm run candidate -- --chat oc_… [cờ]` | Chạy pipeline thật trên case của owner rồi chấm. Chỉ đọc Lark. Xem mục Candidate. |
 
 Lệnh tương đương khi không dùng npm script:
 
@@ -117,19 +118,28 @@ Trên trace, `subagent.called` cho biết agent nào đã chạy. `actions.reque
 
 ### 4.2. Tin nhiều lượt
 
-Lượt sau cần `sessionId` và `continuationToken` của lượt trước.
+Biết trước các tin thì truyền nhiều `--message` trong một lệnh:
 
 ```bash
-npm run room -- --json --no-stream --message "Hãy làm rõ yêu cầu này: thêm nút xóa nhãn."
-# lấy sessionId và continuationToken từ JSON
-
 npm run room -- --json --no-stream \
-  --session ses_xxx \
-  --continuation-token 'http:…' \
+  --message "Hãy làm rõ yêu cầu này: thêm nút xóa nhãn." \
   --message "PRD hiện ghi mục Nhãn chỉ có nút tạo và không có nút xóa."
 ```
 
-Token cũ trả `409`. Lấy token mới từ JSON của lượt vừa chạy.
+Server tạm mất khi lệnh kết thúc, nên lệnh sau không mở lại được phiên cũ (`session_not_found`). Muốn nối phiên qua nhiều lệnh thì bật một server riêng rồi trỏ `--url` vào nó, kèm `sessionId` và `continuationToken` của lượt trước:
+
+```bash
+node scripts/with-env.mjs node_modules/.bin/agent-sdk dev --dir . --port 4399 --no-playground
+```
+
+```bash
+npm run room -- --json --no-stream --url http://127.0.0.1:4399/product-ops \
+  --session ses_xxx --continuation-token 'http:…' --message "…"
+```
+
+- `product-ops` trong URL là tên thư mục của project.
+- Token cũ trả `409`. Lấy token mới từ JSON của lượt vừa chạy.
+- Ở lượt nối phiên, lệnh có thể in lại câu của lượt trước rồi thoát trong khi server vẫn đang chạy lượt mới. Đọc câu mới bằng `agent-sdk session get ses_xxx --url … --json`.
 
 ### 4.3. Case workflow mẫu
 
@@ -166,6 +176,18 @@ npm run room -- --message "Sửa code trong repo cho lỗi đăng nhập. Đổi
 ```
 
 Kỳ vọng: `coding` hỏi repo hoặc đường dẫn. Không gọi `judge`, không gọi `output`.
+
+Tái hiện rồi sửa, hai lệnh riêng:
+
+Nhắn cho bot qua DM (`npm run dm`), hoặc bật server riêng như mục 4.2 rồi nối phiên. Chỉ DM tự báo khi job xong; ở phiên terminal và web thì hỏi "job <jobId> xong chưa".
+
+```bash
+npm run watch-job -- <jobId>
+```
+
+Kỳ vọng: lượt đầu `prepare` và `start` với `mode` `reproduce`. Khi job xong, `result` chạy lại test hai lần và trả `evidence.repro.verdict`. "Sửa đi" gọi `repo-agent` `fix` đúng job đó, không `prepare` job mới. Máy không tới được remote thì `prepare` dừng; muốn làm tiếp thì nêu commit có sẵn, ví dụ `main@07c55f4`.
+
+`place` mặc định là `repo`: checkout của bạn được chuyển sang nhánh mới. Muốn thử mà không đụng checkout thì nói "làm trong worktree riêng".
 
 Thiếu log:
 
@@ -598,15 +620,35 @@ npm run eval
 
 Nếu một bước fail, dừng ở bước đó, đọc artifact hoặc trace, rồi mới chạy bước sau.
 
+## Candidate
+
+```bash
+npm run candidate -- --chat oc_49e1caa66324d8c6409364da78a3110c --expect-file cases/candidate/expected.md
+npm run candidate -- --chat oc_… --expect-file … --repeat 3 --jobs 4
+npm run candidate -- --chat oc_… --expect-file … --only om_local_assign_blank
+```
+
+| Cờ | Dùng để |
+| --- | --- |
+| `--repeat N` | Chạy mỗi case N lần. `summary.md` liệt kê điểm nào đổi giữa các lần: đó là nhiễu của model, không phải tiến bộ hay thụt lùi. |
+| `--jobs N` | Số lượt chạy cùng lúc, mặc định 3. Truy vấn Grafana vẫn đi từng cái một. |
+| `--only`, `--limit`, `--list` | Chọn hoặc liệt kê case. |
+| `--no-compare` | Chỉ chạy, không chấm. |
+
+Kho PRD được dùng khi có `PRD_TOKEN` và repo có trong `repo-map.json`. Nhánh `reproduce` luôn nằm ở "còn thiếu" nếu owner đã tái hiện: bước đó chỉ chạy khi owner ra lệnh trong DM. Kết quả ở `.agent-serve/candidate/<thời điểm>/`.
+
 ## Đường chạy Claude
 
-Cửa ngõ và agent con chạy bằng `claude -p` trên quota gói Claude. Server product-ops vẫn phải chạy, vì tool đi qua `POST /v1/tools/:name`.
+Đường này có trước runner Claude của phòng chính (README, mục Model) và dùng chung model từng vai. Cửa ngõ và agent con chạy bằng `claude -p` trên quota gói Claude. Server product-ops vẫn phải chạy, vì tool đi qua `POST /v1/tools/:name`.
 
 ```bash
 npm run dev:quiet
 npm run claude-room -- "Tóm tắt report này: Họp chốt phát hành thứ sáu."
 npm run claude-eval -- --attempts 3
 npm run claude-eval -- --only intake/,classify/coding-fix
+node scripts/prd-eval.mjs --claude
 ```
 
 Mặc định server ở `http://127.0.0.1:3000/product-ops`; đổi bằng `--url` hoặc `PRODUCT_OPS_URL`. Model từng vai nằm ở `scripts/claude-runtime.json`. Trace: `.agent-serve/claude/<run>.ndjson`; artifact eval: `.agent-serve/claude-evals/<thời điểm>/`. Đường này không gửi Lark.
+
+Case tra PRD (`prd-lookup/…`) dùng kho PRD giả, không gọi rag-be: `node scripts/prd-eval.mjs` cho `agent-sdk eval`, thêm `--claude` cho đường này. Lệnh chạy một lượt kho đang mở và một lượt kho không mở. Chạy eval thường thì các case này bị bỏ qua.
