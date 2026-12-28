@@ -371,7 +371,8 @@ Luồng (`bot/lib/report/`): incident `reported` → `draft.ts` (1 lượt haiku
 - **Tái hiện:** AI trong repo chỉ viết test. Host tự chạy lại hai lần và mới là bên kết luận (`bot/lib/repro.ts`). "Không tái hiện được ở đây" là kết quả hợp lệ.
 - **Sửa:** chỉ khi owner ra lệnh, và chỉ trong `wellytalk-monorepo` (`onlyRepos` trong `repo-agents.json`). Sau khi sửa, host chạy lại đúng test đó và kiểm rằng test không bị sửa.
 - **Không push, không PR, không deploy, không trả lời group.**
-- **Tin DM lỡ:** bật lại server thì bot đọc bù tối đa 24 giờ.
+- **Tin DM lỡ:** bật lại server, hoặc máy thức dậy sau khi sleep, thì bot đọc bù tối đa 24 giờ.
+- **Điểm của owner:** trả lời `đúng` hoặc `sai, vì …` vào tin của bot; lưu ở `.agent-serve/feedback/` (`bot/lib/dm-feedback.ts`). `tuner` chưa đọc nguồn này.
 - **Listener và candidate cùng một luồng (2026-12-26):** listener giờ cũng chọn project từ bằng chứng (`resolve-project.ts`), theo đúng danh sách project của nhóm. Trước đó chỉ candidate có bước này, nên điểm candidate không nói đúng về luồng thật.
 - **Soi dữ liệu người báo đưa (2026-12-26):** `link-shape.ts` tả hình dạng link trong thread (thiếu dấu `?`, chữ dán thừa, tham số trống) mà không lộ phần có thể là khóa. Trước đó link bị rút còn tên miền nên báo cáo không thể thấy link hỏng. Mã site trong link widget cũng thành id để tra log.
 - **Gửi riêng cho owner:** `relay-forward` giữ chỗ trước khi gửi (`bot/lib/relay-claim.ts`), nên hai lượt cùng một tin không gửi hai lần.

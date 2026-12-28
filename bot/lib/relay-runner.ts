@@ -31,6 +31,8 @@ const DEFAULT_POLL_MS = 30 * 60_000;
 const MIN_POLL_MS = 5_000;
 export const POLL_INTERVAL_MS = Number(process.env.LARK_RELAY_POLL_MS) >= MIN_POLL_MS ? Number(process.env.LARK_RELAY_POLL_MS) : DEFAULT_POLL_MS;
 const RETRY_DELAYS_MS = [10_000, 30_000, 60_000];
+/** Chờ mạng có lại sau khi máy thức. */
+const WAKE_DELAY_MS = 5_000;
 const PAGE_SIZE = "50";
 const PAGE_LIMIT = "20";
 /** Re-read a little before the last poll so messages stamped at the boundary are not missed. */
@@ -169,6 +171,8 @@ type State = {
   lastError?: string;
   retryAt?: number;
   attempts: number;
+  /** Máy thức dậy giữa một lần đọc: đọc lại ngay sau lần đó. */
+  woke?: boolean;
   received: number;
   sent: number;
   failed: number;
@@ -714,7 +718,8 @@ async function tick(generation: number): Promise<void> {
     s.attempts = 0;
     s.retryAt = undefined;
     s.lastError = undefined;
-    schedule(POLL_INTERVAL_MS, generation);
+    schedule(s.woke ? WAKE_DELAY_MS : POLL_INTERVAL_MS, generation);
+    s.woke = false;
   } catch (error) {
     if (generation !== s.generation || !s.wanted) return;
     const message = error instanceof Error ? error.message : "lỗi không rõ";
@@ -726,6 +731,20 @@ async function tick(generation: number): Promise<void> {
     relayLog(`lỗi đọc tin: ${s.lastError}. Thử lại sau ${Math.round(delay / 1000)} giây (lần ${s.attempts})`);
     schedule(delay, generation);
   }
+}
+
+/** Máy vừa thức: đọc ngay từ mốc cũ, không chờ hết chu kỳ. */
+export function wakeRelay(sleptMs: number): void {
+  const s = state();
+  if (!s.wanted) return;
+  relayLog(`máy vừa thức sau ${Math.round(sleptMs / 60_000)} phút, đọc bù`);
+  // Không có lịch kế tiếp nghĩa là một lần đọc đang chạy; hai lần đọc cùng lúc sẽ mở trùng phiên.
+  if (s.nextPollAt === undefined) {
+    s.woke = true;
+    return;
+  }
+  s.attempts = 0;
+  schedule(WAKE_DELAY_MS, s.generation);
 }
 
 export function startRelay(): { ok: boolean; error?: string } {
