@@ -180,7 +180,7 @@ Mặc định việc diễn ra ngay trong checkout của bạn trên nhánh mớ
 **Bot trả lời luôn, không hỏi bạn:**
 
 - Bạn tự tag mình trong nhóm, hoặc trong chat 1-1 với một người (không tính chat với bot): bot làm điều bạn nhờ (dịch, tính, câu trích dẫn trong ngày, câu có sẵn trong thread hoặc PRD).
-- Bailey tag bạn, trong nhóm hay chat 1-1: trả lời thẳng mọi yêu cầu. Việc bot không tự làm được thì nó nhận lời, rồi DM bạn việc cần làm. Tin chỉ cảm ơn hay báo tin thì bot thả reaction. Nội dung nhạy cảm vẫn chặn. Danh sách người tin cậy ở `MENTION_TRUSTED`.
+- Bailey tag bạn, trong nhóm hay chat 1-1: trả lời thẳng mọi yêu cầu. Việc bot không tự làm được thì nó nhận lời, rồi DM bạn việc cần làm. Tin chỉ cảm ơn hay báo tin thì bot thả reaction. Câu đùa về đời tư của chính bạn thì bot đáp vui; nội dung nhạy cảm khác (lương, mật khẩu, dữ liệu khách, chuyện riêng của người khác) vẫn chặn. Danh sách người tin cậy ở `MENTION_TRUSTED`.
 - Người khác hỏi câu đơn giản: có đáp án trong thread hoặc PRD, kiến thức chung, hoặc cần hỏi lại cho rõ. Trước khi gửi, một lượt model thứ hai đọc lại ([`mention-check.md`](bot/lib/mention-check.md)); không chắc thì chuyển thành nháp. Gửi xong bot DM bạn câu đã gửi.
 - Không tự gửi với tin cũ hơn một ngày, và tối đa 10 câu mỗi nhóm mỗi ngày với người khác.
 
