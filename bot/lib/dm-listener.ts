@@ -10,6 +10,7 @@ import type { HostKvApi } from "@grok/agent-sdk/kv";
 import { dropHanGloss, larkDocLinks, repairLarkLinks } from "./answer-check";
 import { asksOwner, clip, feedbackDir, parseGrade, saveFeedback, type AnswerRecord, type Grade } from "./dm-feedback";
 import { larkBin, redact, withLarkProfile } from "./lark-bin";
+import { answerDraft } from "./mention-reply";
 import { larkDmSender, resolveOwnerOpenId } from "./report/deliver";
 
 export type DmEvent = {
@@ -246,6 +247,14 @@ async function onEvent(ev: DmEvent): Promise<void> {
     await s.kv?.put(epochKey(ev.chatId), epoch);
     const r = await sendDm("Đã mở phiên mới. Các tin trước không còn trong ngữ cảnh của bot.", `dm-${ev.messageId}-0`);
     log(`/start ở ${ev.chatId}: phiên ${epoch}${r.ok ? "" : `, gửi lỗi: ${r.error}`}`);
+    return;
+  }
+
+  // Trả lời vào nháp của tin tag: chỉ host xử lý, không mở lượt model.
+  const drafted = ev.replyTo && s.kv ? await answerDraft({ kv: s.kv, dmMessageId: ev.replyTo, text: ev.content }) : undefined;
+  if (drafted !== undefined) {
+    const r = await sendDm(drafted, `dm-${ev.messageId}-0`);
+    log(`trả lời nháp ${ev.replyTo}${r.ok ? "" : `, gửi xác nhận lỗi: ${r.error}`}`);
     return;
   }
 

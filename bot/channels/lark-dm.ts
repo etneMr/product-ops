@@ -1,6 +1,8 @@
 import { defineChannel, GET } from "@grok/agent-sdk/channels";
 import * as z from "zod/v4";
 import { bindDm, dmStatus, startDm, stopDm, wakeDm } from "../lib/dm-listener";
+import { startMentions, stopMentions } from "../lib/mention-reply";
+import { larkDmSender, resolveOwnerOpenId } from "../lib/report/deliver";
 import { watchWake } from "../lib/wake";
 import { engineModel, loadConfig, loadJob, resumeJobs } from "../lib/repo-agent";
 import { deliverJobNotice, followJobOnLark } from "../lib/repo-agent-notify";
@@ -23,6 +25,11 @@ export default defineChannel({
     await startDm();
     stopWake?.();
     stopWake = watchWake(wakeDm);
+    if (process.env.LARK_MENTION_REPLY === "1") {
+      const owner = await resolveOwnerOpenId();
+      if (owner) startMentions({ kv: host.kv, owner, auto: process.env.MENTION_AUTO !== "0", sendDm: larkDmSender(owner), log: (line) => logger(`[mention] ${line}`) });
+      else logger("[mention] chưa biết open_id của owner, không quét tin tag");
+    }
     // repo-agent jobs outlive the server. Pick up the running ones and report the ones that ended while it was down.
     const report = (job: Parameters<typeof deliverJobNotice>[0]) =>
       void deliverJobNotice(job).then((r) => logger(`[repo-agent] báo job ${job.id} (${job.status}): ${r.ok ? "đã gửi" : r.error}`));
@@ -41,6 +48,7 @@ export default defineChannel({
   async onStop() {
     stopWake?.();
     stopWake = undefined;
+    stopMentions();
     await stopDm();
   },
 });

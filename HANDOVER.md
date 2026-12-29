@@ -370,7 +370,8 @@ Luồng (`bot/lib/report/`): incident `reported` → `draft.ts` (1 lượt haiku
 
 - **Tái hiện:** AI trong repo chỉ viết test. Host tự chạy lại hai lần và mới là bên kết luận (`bot/lib/repro.ts`). "Không tái hiện được ở đây" là kết quả hợp lệ.
 - **Sửa:** chỉ khi owner ra lệnh, và chỉ trong `wellytalk-monorepo` (`onlyRepos` trong `repo-agents.json`). Sau khi sửa, host chạy lại đúng test đó và kiểm rằng test không bị sửa.
-- **Không push, không PR, không deploy, không trả lời group.**
+- **Không push, không PR, không deploy.** Agent không gửi được gì vào group.
+- **Tin tag owner (owner chốt 2026-12-29, thay luật "không trả lời group"):** `bot/lib/mention-reply.ts` trả lời bằng tên owner. Owner tự tag mình, trong nhóm hay chat 1-1 với người khác, thì trả lời luôn. Người trong `MENTION_TRUSTED` (Bailey) cũng được trả lời thẳng, kể cả `need_owner`, rồi DM báo owner việc còn lại. Người khác hỏi câu đơn giản (verdict `reply`) thì tự gửi sau khi một lượt model thứ hai (`mention-check.md`) cho qua, rồi DM báo lại; giao việc, hỏi hạn, xin quyết định thì DM nháp và chờ `gửi`. Tin nhạy cảm hoặc nhờ việc vi phạm bị bỏ qua, không báo. Không gửi vào nhóm external. Model không có tool, chỉ thấy tin quanh đó và đoạn PRD tìm được. `MENTION_AUTO=0` để câu nào cũng chờ duyệt. Đường duyệt đã chạy thật ở Group test; reply trong thread mới kiểm bằng test giả.
 - **Tin DM lỡ:** bật lại server, hoặc máy thức dậy sau khi sleep, thì bot đọc bù tối đa 24 giờ.
 - **Điểm của owner:** trả lời `đúng` hoặc `sai, vì …` vào tin của bot; lưu ở `.agent-serve/feedback/` (`bot/lib/dm-feedback.ts`). `tuner` chưa đọc nguồn này.
 - **Listener và candidate cùng một luồng (2026-12-26):** listener giờ cũng chọn project từ bằng chứng (`resolve-project.ts`), theo đúng danh sách project của nhóm. Trước đó chỉ candidate có bước này, nên điểm candidate không nói đúng về luồng thật.
@@ -406,6 +407,8 @@ Code đã đủ, nhưng chất lượng báo cáo tự động **chưa đạt**.
 - Mã hội thoại, mã ticket trong câu trả lời đọc code không còn bị đổi thành `[không thấy commit: …]`.
 - Chọn project giờ có mô tả bản cũ, bản mới từ `repo-map.json`.
 - Judge chỉ bắt viết lại khi vấn đề làm hiểu sai nguyên nhân, tình trạng, project hoặc việc cần làm. Góp ý nhỏ đi kèm báo cáo. Vẫn chặn khi còn vấn đề đáng kể sau một lần viết lại.
+
+**Đã sửa 2026-12-29, đối chiếu với câu trả lời thật của Giáp trong nhóm:** báo cáo trả lời ca cụ thể người báo đưa trước, không coi ảnh cũ là trạng thái hiện tại, và judge không bác "đúng thiết kế" chỉ vì các ca khác chưa có id. Mới đo bằng phát lại một incident, chưa chạy cả bộ candidate: [phase-5-prep.md §10.3](docs/plans/phase-5-prep.md).
 
 1. **Nguyên nhân:** phân loại đúng thiết kế hoặc lỗi phía khách vẫn ra "bug"; giả thuyết thường dừng ở "chưa đủ bằng chứng".
 2. **Judge của báo cáo** chặn cả vì lỗi nhỏ (vai trò của một người, ngữ cảnh phụ), nên owner không nhận được báo cáo.

@@ -59,3 +59,12 @@ PRD: không có
 Kết luận: Khách dán nguyên đoạn mẫu `user_id= ' ' & user_name = ' '` ngay sau link, rồi site của họ nối thêm `?user_id=...&user_name=...` thật phía sau, nên hệ thống không đọc được link (hash trên đường dẫn hỏng) và trả Access denied. Dạng đúng: https://widget.wellytalk.com/<hash>?user_id=USERID&user_name=USERNAME. Visitor còn gặp lại hôm nay 14:28–14:30 (GMT+8), các lần mở sau đó đã đúng dạng. Bản mới chưa dùng user_id / user_name trên link: link đúng chỉ hết Access denied, form trước chat không tự điền và agent vẫn thấy visitor #xxxx. Chỉ thành viên TCG (authKey + merchantCode) được điền tên.
 Hành động: nhờ khách bỏ đoạn mẫu, dùng đúng dạng link; không sửa code
 Cách tìm: Soi link khách đưa, thấy đoạn mẫu `user_id= ' ' & user_name = ' '` dán ngay sau hash → giải mã hash ra mã site 01a25b71-a808-76b4-956e-bcb2b933d9f4 → Kiểm tra source FE widget (`UrlParameterParser` lấy hash từ đường dẫn, user_id/user_name từ query; tên chỉ lấy từ `tcgInfo`) và BE get-site-token (401 khi hash sai) → Giả thuyết link hỏng → Tra log cs-visitor-rpc theo mã site để thấy các lần lỗi và lần mở đúng dạng → Kết luận
+
+## om_local_search_by_name — không thấy chat đã kết thúc trong All records · đúng thiết kế (Giáp trả lời trong nhóm 2026-12-29)
+Tin gốc: from tim: 请检查一下，为什么某些已结束的对话或已离开玩家的对话，在“所有记录”中无法显示或搜索 用户名：Raymond 对话ID：2137772952452812800 [ảnh 1: workbench, All active, chat của Raymond, trạng thái Open, Conversation ID 2137772952452812800, giờ trên ảnh 12:51 PM UTC+08:00 ngày 2026-12-29] [ảnh 2: workbench, All records, ô tìm gõ "Raymond", danh sách "No data"]
+Loại: đúng thiết kế
+Repo: wellytalk-monorepo
+PRD: không có
+Kết luận: Hội thoại này không mất. Ô tìm của All records không tìm theo tên khách nên gõ "Raymond" ra No data; dán thẳng mã hội thoại vào ô tìm rồi Enter là thấy. Tìm theo tên khách đang được làm, còn đang test.
+Hành động: hướng dẫn người báo dán mã hội thoại vào ô tìm; không sửa code
+Cách tìm: Xem ảnh, thấy người báo gõ tên khách vào ô tìm → Kiểm tra source FE và BE của ô tìm All records: chỉ tìm nội dung tin nhắn hoặc mã hội thoại → Kết luận

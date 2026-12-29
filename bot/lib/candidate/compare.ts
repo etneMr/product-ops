@@ -52,14 +52,17 @@ export function missingBranches(how: string | undefined, evidence: ActualResult[
   return out;
 }
 
+/** Ghi chú dài thì cắt. Từ chối cả lượt chấm vì vài chữ thừa làm mất điểm của một lượt điều tra đã chạy xong. */
+const note = (max: number) => z.string().default("").transform((t) => t.slice(0, max));
+
 const Judgement = z.object({
   type: z.number().int().min(0).max(2),
   cause: z.number().int().min(0).max(2),
   action: z.number().int().min(0).max(2),
   prd: z.number().int().min(0).max(2).nullable().default(null),
   code: z.number().int().min(0).max(2).nullable().default(null),
-  deviation: z.string().max(900),
-  notes: z.object({ type: z.string().max(300).default(""), cause: z.string().max(400).default(""), action: z.string().max(300).default("") }).default({ type: "", cause: "", action: "" }),
+  deviation: z.string().transform((t) => t.slice(0, 900)),
+  notes: z.object({ type: note(300), cause: note(400), action: note(300) }).default({ type: "", cause: "", action: "" }),
 });
 
 const JUDGE_SYSTEM = [

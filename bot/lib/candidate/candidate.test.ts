@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { LarkRawMessage } from "../lark-normalize";
 import type { Branch } from "../investigate/branch";
-import { aggregate, comparePrd, compareRepo, missingBranches, noisyFields } from "./compare";
+import { aggregate, compare, comparePrd, compareRepo, missingBranches, noisyFields } from "./compare";
 import { assertBlind, bindExpectations, extractCases, parseConclusion } from "./parse";
 import { runBlind } from "./run";
 
@@ -112,4 +112,12 @@ test("missingBranches ghi nhánh reproduce khi owner đã tái hiện; noisyFiel
   assert.deepEqual(missingBranches("Tái hiện trên máy", []), ["reproduce"]);
   const marks = (cause: 0 | 1 | 2) => ({ marks: { type: 2 as const, repo: 2 as const, prd: null, cause, code: null, action: 1 as const } });
   assert.deepEqual(noisyFields([{ id: "a", cmp: marks(1) }, { id: "a", cmp: marks(2) }, { id: "b", cmp: marks(0) }, { id: "b", cmp: marks(0) }]), [{ id: "a", field: "cause", marks: [1, 2] }]);
+});
+
+test("a long grader note is cut, not a reason to lose the score", async () => {
+  const model = async () => JSON.stringify({ type: 2, cause: 2, action: 1, deviation: "d".repeat(2_000), notes: { type: "t".repeat(900), action: "a".repeat(900) } });
+  const c = await compare({ conclusion: "x", type: "bug", action: "sửa", repo: [] }, { mode: "natural", evidence: [] }, { model, repoNames: [] });
+  assert.deepEqual([c.marks.type, c.marks.cause, c.marks.action], [2, 2, 1]);
+  assert.equal(c.notes.type!.length, 300);
+  assert.equal(c.deviation.length, 900);
 });
