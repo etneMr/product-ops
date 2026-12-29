@@ -375,6 +375,7 @@ Luồng (`bot/lib/report/`): incident `reported` → `draft.ts` (1 lượt haiku
 - **Điểm của owner:** trả lời `đúng` hoặc `sai, vì …` vào tin của bot; lưu ở `.agent-serve/feedback/` (`bot/lib/dm-feedback.ts`). `tuner` chưa đọc nguồn này.
 - **Listener và candidate cùng một luồng (2026-12-26):** listener giờ cũng chọn project từ bằng chứng (`resolve-project.ts`), theo đúng danh sách project của nhóm. Trước đó chỉ candidate có bước này, nên điểm candidate không nói đúng về luồng thật.
 - **Soi dữ liệu người báo đưa (2026-12-26):** `link-shape.ts` tả hình dạng link trong thread (thiếu dấu `?`, chữ dán thừa, tham số trống) mà không lộ phần có thể là khóa. Trước đó link bị rút còn tên miền nên báo cáo không thể thấy link hỏng. Mã site trong link widget cũng thành id để tra log.
+- **Phản biện (2026-12-29, mặc định tắt, chưa đo bằng model thật):** `INCIDENT_CHALLENGE=1` thêm nhánh `challenge` chạy cuối bước điều tra (`bot/lib/investigate/branches/challenge.ts`). Nó thử bốn khả năng: khách đưa sai dữ liệu, đúng thiết kế, đã sửa ở bản mới hơn, nhầm bản cũ với bản mới. Host tìm lại từng trích dẫn; không thấy thì hạ xuống "chưa rõ". Nó chỉ đọc một repo và các bằng chứng đã gom, không tự tra PRD hay log. Lệnh đo: [docs/terminal.md](docs/terminal.md), mục Candidate.
 - **Gửi riêng cho owner:** `relay-forward` giữ chỗ trước khi gửi (`bot/lib/relay-claim.ts`), nên hai lượt cùng một tin không gửi hai lần.
 
 ## 7. Nghe group: cách bật và việc còn mở

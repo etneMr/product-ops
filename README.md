@@ -81,6 +81,7 @@ Tin nhóm đi qua bộ lọc trước khi tới bạn: từ khóa (không gọi 
 | `INCIDENT_MAX_PER_DAY` | 10 | Số lượt điều tra mỗi ngày (theo giờ UTC); bug vượt trần chờ hôm sau |
 | `INCIDENT_COOLDOWN_MINUTES` | 60 | Trả lời mới trong thread vừa điều tra thì chờ rồi gộp vào một lượt. Trước lượt đó, model nhỏ đọc thread: nhóm đã trả lời xong thì không điều tra lại |
 | `INCIDENT_MAX_AGE_HOURS` | 72 | Tin cũ hơn thì bỏ qua |
+| `INCIDENT_CHALLENGE` | tắt | `1`: trước khi viết báo cáo, thêm một lượt sonnet thử tìm bằng chứng đây không phải bug (xem [Candidate](docs/terminal.md#candidate)). Đổi model bằng `CHALLENGE_MODEL` |
 | `REPORT_MAX_PER_CYCLE`, `REPORT_MAX_PER_DAY` | 3, 10 | Số tin gửi cho bạn |
 | `PRODUCT_OPS_MAX_TURNS` | 3 | Số phiên phòng chính chạy cùng lúc, kể cả DM |
 

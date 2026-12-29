@@ -6,7 +6,7 @@ import { projectResolver } from "../investigate/resolve-project";
 import { createAdapters, gitLocator } from "../investigate/adapters";
 import { prdProjectKey, prdServiceFromEnv } from "../prd-service";
 import { pinRepo } from "../source-trace/pin";
-import { claudeImageDescriber, claudeSourceSearcher, claudeVideoDescriber, larkImageDownloader, larkVideoDownloader, swiftFrameExtractor } from "../investigate/image-reader";
+import { claudeChallenger, claudeImageDescriber, claudeSourceSearcher, claudeVideoDescriber, larkImageDownloader, larkVideoDownloader, swiftFrameExtractor } from "../investigate/image-reader";
 import { combineReaders, createGrafanaReader, createMeegleReader } from "../meegle-reader";
 import { planReportModel } from "../report/runtime";
 import { loadSourceRepos } from "../source-repos";
@@ -100,6 +100,7 @@ export async function runCandidateCli(argv: string[]): Promise<number> {
       projectName: async (p) => byId.get(p)?.name,
     },
     pickLogQuery: logQueryPicker(triage, loadRpcMethods()),
+    challenge: claudeChallenger(),
     mcp: combineReaders(createMeegleReader(process.env.MEEGLE_MCP_TOKEN), createGrafanaReader(process.env.BIFROST_API_KEY)),
     image: { download: larkImageDownloader(), describe: claudeImageDescriber(), video: { download: larkVideoDownloader(), frames: swiftFrameExtractor(), describe: claudeVideoDescriber() } },
   });
@@ -160,7 +161,7 @@ export async function runCandidateCli(argv: string[]): Promise<number> {
   const agg = aggregate(cmps);
   const limit = claudeLimitSeen();
   const lines = [
-    `# Candidate run ${stamp}`, "", `Nhóm ${o.chat}: ${cases.length} case × ${o.repeat} lần, ${rows.length}/${tasks.length} lượt chạy xong, ${cmps.length} đã so.`, "",
+    `# Candidate run ${stamp}`, "", `Nhóm ${o.chat}: ${cases.length} case × ${o.repeat} lần, ${rows.length}/${tasks.length} lượt chạy xong, ${cmps.length} đã so. Phản biện: ${branches.challenge ? "bật" : "tắt"}.`, "",
     ...(limit ? [`**Dừng giữa chừng, không ghi vào history.** ${limit}`, ""] : []),
     "| Mục | Đúng | Một phần | Sai | Đã chấm |", "| --- | --- | --- | --- | --- |",
     ...Object.entries(agg.byField).map(([k, v]) => `| ${k} | ${v.right} | ${v.partial} | ${v.wrong} | ${v.graded} |`),
@@ -169,7 +170,7 @@ export async function runCandidateCli(argv: string[]): Promise<number> {
     ...rows.flatMap((r) => [`## ${r.c.messageId}${o.repeat > 1 ? ` (lần ${r.attempt})` : ""}`, `Kỳ vọng: ${preview(r.c.expected.conclusion, 300)}`, `Lệch: ${r.cmp?.deviation ?? "(chưa so)"}`, ""]),
   ];
   writeFileSync(path.join(dir, "summary.md"), lines.join("\n"));
-  if (!limit) appendFileSync(path.join(o.out, "history.jsonl"), `${JSON.stringify({ stamp, chat: o.chat, repeat: o.repeat, noisy: noisy.length, ...agg })}\n`);
+  if (!limit) appendFileSync(path.join(o.out, "history.jsonl"), `${JSON.stringify({ stamp, chat: o.chat, repeat: o.repeat, challenge: branches.challenge !== undefined, noisy: noisy.length, ...agg })}\n`);
   console.log(`\n${lines.slice(0, (limit ? 14 : 12) + Object.keys(agg.byField).length).join("\n")}\nChi tiết: ${dir}`);
   return limit ? 1 : 0;
 }

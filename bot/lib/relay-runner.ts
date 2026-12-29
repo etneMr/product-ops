@@ -9,7 +9,7 @@ import { loadSourceRepos } from "./source-repos";
 import { checkAnswered } from "./answered";
 import { loadRpcMethods, logQueryPicker } from "./investigate/pick-log-query";
 import { loadRepoMap, repoPicker } from "./investigate/pick-repos";
-import { claudeSourceSearcher, claudeImageDescriber, claudeVideoDescriber, larkImageDownloader, larkVideoDownloader, swiftFrameExtractor } from "./investigate/image-reader";
+import { claudeChallenger, claudeSourceSearcher, claudeImageDescriber, claudeVideoDescriber, larkImageDownloader, larkVideoDownloader, swiftFrameExtractor } from "./investigate/image-reader";
 import { investigate } from "./investigate/coordinator";
 import { projectResolver } from "./investigate/resolve-project";
 import type { McpReader } from "./investigate/branches/meegle";
@@ -503,6 +503,7 @@ function investigator(s: State): ((incidentId: string) => Promise<{ state: strin
     source: { repoPath: (p) => catalogRepo(s, p), locate: gitLocator, pin: (r) => pinRepo(r), repoByName: async (id) => loadRepoMap()?.repos.find((r) => r.id === id), search: claudeSourceSearcher(), extraRepos: async () => loadSourceRepos(), pickRepos: repoPicker(planTriageModel(60_000), loadRepoMap(), async (id) => (await loadDirectory(s))?.chats.find((c) => c.chatId === id)?.name), projectName: (p) => catalogName(s, p) },
     mcp: s.mcp,
     pickLogQuery: logQueryPicker(planTriageModel(60_000), loadRpcMethods()),
+    challenge: claudeChallenger(),
     image: { download: larkImageDownloader(), describe: claudeImageDescriber(), video: { download: larkVideoDownloader(), frames: swiftFrameExtractor(), describe: claudeVideoDescriber() } },
     prd: files || prdService ? { loadRows: prdRows, projectName: (p) => catalogName(s, p), service: prdService } : undefined,
   });

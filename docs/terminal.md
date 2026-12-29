@@ -646,6 +646,15 @@ npm run candidate -- --chat oc_… --expect-file … --only om_local_assign_blan
 | `--only`, `--limit`, `--list` | Chọn hoặc liệt kê case. |
 | `--no-compare` | Chỉ chạy, không chấm. |
 
+Đo nhánh phản biện (`challenge`): chạy cùng một lệnh hai lần, chỉ khác cờ. Dòng mới trong `history.jsonl` ghi `challenge` là `false` hoặc `true`.
+
+```bash
+npm run candidate -- --chat oc_49e1caa66324d8c6409364da78a3110c --expect-file cases/candidate/expected.md --repeat 2
+INCIDENT_CHALLENGE=1 npm run candidate -- --chat oc_49e1caa66324d8c6409364da78a3110c --expect-file cases/candidate/expected.md --repeat 2
+```
+
+So với lượt tắt: chỉ bật cho listener khi `type` đúng nhiều hơn, `cause` sai không tăng, và không case nào owner ghi `bug` bị báo cáo gọi là không phải bug.
+
 Kho PRD được dùng khi có `PRD_TOKEN` và repo có trong `repo-map.json`. Nhánh `reproduce` luôn nằm ở "còn thiếu" nếu owner đã tái hiện: bước đó chỉ chạy khi owner ra lệnh trong DM. Kết quả ở `.agent-serve/candidate/<thời điểm>/`.
 
 ## Đường chạy Claude
