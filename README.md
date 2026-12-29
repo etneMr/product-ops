@@ -55,25 +55,46 @@ lark-cli auth status --json --verify
 
 ## Chạy
 
+Có hai bot, chạy cùng lúc được:
+
+| | Bot ổn định | Bot phát triển |
+| --- | --- | --- |
+| Lệnh | `npm run stable` | `npm run dev` |
+| Code | `~/.product-ops/stable/product-ops`, ghim ở một commit | Thư mục này, kể cả phần chưa commit |
+| Web | `http://127.0.0.1:5180` | `http://127.0.0.1:5173` |
+| Agent API | `http://127.0.0.1:3100` | `http://127.0.0.1:3000` |
+| Nghe DM, nhóm, Meegle | Có, như `npm run day` | Không |
+| Dữ liệu | Riêng; lần đầu chép từ thư mục này | `.agent-serve` ở đây |
+
+Sửa xong và đã commit vào `master` thì tắt bot ổn định bằng Ctrl+C, rồi đưa bản mới sang:
+
+```bash
+npm run stable:update
+```
+
+Lệnh này chạy typecheck, validate và unit test trên bản mới; lỗi thì bot ổn định giữ bản cũ. Quay lại một bản: `npm run stable:update -- <commit>`. Sau đó bật lại bằng `npm run stable`. Bot ổn định tự bật lại khi bị dừng đột ngột.
+
+Mỗi lúc chỉ một bot được nghe Lark; bot thứ hai bị từ chối (`bot/lib/listen-lock.ts`). Hai bot dùng chung `.env.local`, tài khoản Lark và hạn mức gói Claude. Bot phát triển không nghe Lark nhưng vẫn gửi được DM cho bạn nếu lượt chạy cần gửi.
+
+### Bot phát triển
+
 ```bash
 npm run dev
 ```
 
 Mở `http://127.0.0.1:5173/`. Agent dev process tự nạp `.env.local`.
 
-`npm run dev` chạy agent API ở `http://127.0.0.1:3000`, web ở `http://127.0.0.1:5173`, và bật listener Lark. Log có dòng `lark-relay: đang đọc nhóm ... bằng user token`. Muốn chạy mà không nghe Lark:
+`npm run dev` chạy agent API ở `http://127.0.0.1:3000`, web ở `http://127.0.0.1:5173`, và không nghe Lark. `npm run dev:quiet` là tên cũ của cùng lệnh này.
 
-```bash
-npm run dev:quiet
-```
+### Bot nghe Lark
 
-Cho cả ngày làm việc, nghe cả DM lẫn nhóm và giữ máy Mac không tự sleep:
+`npm run stable` chạy `npm run day` trong thư mục ổn định. Chạy thẳng `npm run day` ở đây khi muốn thử code đang sửa với Lark thật; phải tắt bot ổn định trước. Lệnh này dùng cho cả ngày làm việc, nghe cả DM lẫn nhóm và giữ máy Mac không tự sleep:
 
 ```bash
 npm run day
 ```
 
-Tin nhóm đi qua bộ lọc trước khi tới bạn: từ khóa (không gọi model) → `haiku` phân loại → chỉ bug mới được điều tra và gửi báo cáo. Tin thường, tin chưa chắc là lỗi, và tin cũ hơn 72 giờ không gửi gì. `npm run dev` không bật bộ lọc này và vẫn mở một phiên cho mỗi tin nhóm.
+Tin nhóm đi qua bộ lọc trước khi tới bạn: từ khóa (không gọi model) → `haiku` phân loại → chỉ bug mới được điều tra và gửi báo cáo. Tin thường, tin chưa chắc là lỗi, và tin cũ hơn 72 giờ không gửi gì.
 
 | Biến | Mặc định | Ý nghĩa |
 | --- | --- | --- |
@@ -97,7 +118,7 @@ Muốn về cách cũ thì chạy `LARK_INCIDENT_PIPELINE=0 npm run day`.
 | `MEEGLE_MAX_PER_DAY` | 20 | Số lượt xử lý ticket mỗi ngày; phần vượt chờ hôm sau |
 | `MEEGLE_MAX_AGE_HOURS` | 72 | Thông báo cũ hơn thì bỏ qua |
 
-Cắm sạc và để mở nắp; gập nắp thì máy vẫn sleep. Lệnh này đọc nhóm mỗi 5 phút (đổi bằng `LARK_RELAY_POLL_MS`) và không chạy khi `npm run dev` hoặc `npm run dm` còn mở. Tắt bằng Ctrl+C thì máy sleep lại như thường.
+Cắm sạc và để mở nắp; gập nắp thì máy vẫn sleep. Lệnh này đọc nhóm mỗi 5 phút (đổi bằng `LARK_RELAY_POLL_MS`) và không chạy khi một bot khác đang nghe Lark, hoặc port của nó đang bận. Tắt bằng Ctrl+C thì máy sleep lại như thường.
 
 Nếu máy vẫn sleep, lúc thức dậy bot nối lại Lark rồi đọc bù DM (tối đa 24 giờ) và nhóm (từ mốc đã lưu).
 

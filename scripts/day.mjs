@@ -1,3 +1,4 @@
+// Thường chạy qua `npm run stable`, từ thư mục ghim commit; chạy thẳng thì bot dùng code đang sửa.
 // Bật bot cho một ngày làm việc: nghe DM và nhóm, giữ máy không tự sleep tới khi tắt lệnh này.
 // usage: npm run day      (đọc nhóm mỗi 5 phút, đổi bằng LARK_RELAY_POLL_MS)
 import { spawn } from "node:child_process";
@@ -10,13 +11,16 @@ const busy = (port) =>
   });
 
 const dmPort = Number(process.env.PRODUCT_OPS_PORT || 4310);
-for (const [port, what] of [[3000, "npm run dev"], [dmPort, "npm run dm"]]) {
+const agentPort = Number(process.env.PRODUCT_OPS_AGENT_PORT || 3000);
+// 43110: khóa nghe Lark, xem bot/lib/listen-lock.ts.
+for (const [port, what] of [[43_110, "một bot khác đang nghe Lark"], [agentPort, "một bản npm run dev"], [dmPort, "npm run dm"]]) {
   if (await busy(port)) {
-    console.error(`Port ${port} đang bận, có thể ${what} còn chạy. Tắt nó trước, để không có hai bot cùng nghe DM.`);
+    console.error(`Port ${port} đang bận, có thể ${what} còn chạy. Tắt nó trước, để không có hai bot cùng nghe Lark.`);
     process.exit(2);
   }
 }
 
+process.env.LARK_RELAY_LISTEN = "1";
 process.env.LARK_DM_LISTEN = "1";
 // Lọc bug trước khi báo: tin thường không mở phiên, chỉ bug được điều tra và gửi. Đặt =0 để tắt từng phần.
 process.env.LARK_INCIDENT_PIPELINE ??= "1";

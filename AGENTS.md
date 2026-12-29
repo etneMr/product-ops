@@ -22,6 +22,9 @@ npm run claude-eval -- --attempts 3
 Tới hết 7/1/2027 mọi lượt chạy bằng Claude (`bot/lib/claude-runner.ts`), không gọi Cursor. Model từng vai và ngày
 kết thúc ở `scripts/claude-runtime.json`; thêm agent mới thì thêm một dòng ở đó. SDK được vá bởi `npm run patch`.
 
+Bot thật nghe Lark chạy bằng `npm run stable` từ `~/.product-ops/stable/product-ops`, port 3100/5180. Không sửa code
+ở đó và không tắt nó; thử ở đây bằng `npm run dev` (3000/5173, không nghe Lark). Chi tiết ở README, mục Chạy.
+
 `claude-room` và `claude-eval` là đường Claude cũ, cần server đang chạy.
 
 Chạy workflow, từng agent, test, và debug bằng terminal:

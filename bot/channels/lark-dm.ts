@@ -1,6 +1,7 @@
 import { defineChannel, GET } from "@grok/agent-sdk/channels";
 import * as z from "zod/v4";
 import { bindDm, dmStatus, startDm, stopDm, wakeDm } from "../lib/dm-listener";
+import { claimLarkListener } from "../lib/listen-lock";
 import { startMentions, stopMentions } from "../lib/mention-reply";
 import { larkDmSender, resolveOwnerOpenId } from "../lib/report/deliver";
 import { watchWake } from "../lib/wake";
@@ -22,6 +23,11 @@ export default defineChannel({
   async onStart({ send, host, logger }) {
     bindDm({ send, kv: host.kv, logger });
     if (process.env.LARK_DM_LISTEN !== "1") return;
+    const lock = await claimLarkListener();
+    if (!lock.ok) {
+      logger(`[lark-dm] ${lock.error}`);
+      return;
+    }
     await startDm();
     stopWake?.();
     stopWake = watchWake(wakeDm);

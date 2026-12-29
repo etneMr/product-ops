@@ -123,9 +123,8 @@ npm run dev
 
 - Agent API: `http://127.0.0.1:3000`
 - Web: `http://127.0.0.1:5173`
-- `npm run dev` bật Lark listener.
-- `npm run dev:quiet` không bật listener.
-- `npm run dev:agent` chỉ chạy agent/listener ở port 3000.
+- `npm run dev` không nghe Lark (`dev:quiet` là tên cũ). `npm run dev:agent` chỉ chạy agent ở port 3000.
+- Bot thật chạy bằng `npm run stable`, từ thư mục ghim commit, port 3100 và 5180. Xem README, mục Chạy.
 
 `run` và `eval` không tự nạp `.env.local`:
 

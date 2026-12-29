@@ -13,7 +13,7 @@ export default defineConfig({
     },
   },
   server: {
-    port: 5173,
+    port: Number(process.env.PRODUCT_OPS_WEB_PORT || 5173),
     strictPort: true,
     proxy: {
       "/product-ops": {

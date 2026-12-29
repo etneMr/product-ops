@@ -15,6 +15,7 @@ import {
   unsubscribeChats,
   wakeRelay,
 } from "../lib/relay-runner";
+import { claimLarkListener } from "../lib/listen-lock";
 import { redirectPath } from "../lib/dashboard";
 import { watchWake } from "../lib/wake";
 
@@ -83,6 +84,10 @@ export default defineChannel({
       async handler(request, { params }) {
         if (!sameOrigin(request)) return Response.json({ error: "Sai origin." }, { status: 403 });
         let result: { ok: boolean; error?: string } = { ok: true };
+        if (params.action === "start" || params.action === "restart") {
+          const lock = await claimLarkListener();
+          if (!lock.ok) return Response.json({ ...lock, status: relayStatus() }, { status: 409, headers: noStore });
+        }
         switch (params.action) {
           case "start":
             result = startRelay();
@@ -106,9 +111,13 @@ export default defineChannel({
       },
     }),
   ],
-  onStart({ send, host, logger }) {
+  async onStart({ send, host, logger }) {
     bindRelay({ send, kv: host.kv, mcp: host.mcp, files: host.files, logger });
-    if (process.env.LARK_RELAY_LISTEN === "1") startRelay();
+    if (process.env.LARK_RELAY_LISTEN === "1") {
+      const lock = await claimLarkListener();
+      if (lock.ok) startRelay();
+      else logger(`lark-relay: ${lock.error}`);
+    }
     // Listener cũng bật được từ nút trên web, nên luôn canh; chưa bật thì wakeRelay không làm gì.
     stopWake?.();
     stopWake = watchWake(wakeRelay);
