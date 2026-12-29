@@ -11,6 +11,7 @@ import { dropHanGloss, larkDocLinks, repairLarkLinks } from "./answer-check";
 import { asksOwner, clip, feedbackDir, parseGrade, saveFeedback, type AnswerRecord, type Grade } from "./dm-feedback";
 import { larkBin, redact, withLarkProfile } from "./lark-bin";
 import { answerDraft } from "./mention-reply";
+import { botSaid, hostTurn, ownerSaid } from "./owner-send";
 import { larkDmSender, resolveOwnerOpenId } from "./report/deliver";
 
 export type DmEvent = {
@@ -250,9 +251,9 @@ async function onEvent(ev: DmEvent): Promise<void> {
     return;
   }
 
-  // Trả lời vào nháp của tin tag: chỉ host xử lý, không mở lượt model.
+  // Trả lời vào nháp của tin tag: "gửi", "bỏ" do host xử lý; câu khác đi tiếp như một DM thường.
   const drafted = ev.replyTo && s.kv ? await answerDraft({ kv: s.kv, dmMessageId: ev.replyTo, text: ev.content }) : undefined;
-  if (drafted !== undefined) {
+  if (typeof drafted === "string") {
     const r = await sendDm(drafted, `dm-${ev.messageId}-0`);
     log(`trả lời nháp ${ev.replyTo}${r.ok ? "" : `, gửi xác nhận lỗi: ${r.error}`}`);
     return;
@@ -263,7 +264,19 @@ async function onEvent(ev: DmEvent): Promise<void> {
 
   const token = `dm:${ev.chatId}:${await currentEpoch(ev.chatId)}`;
   const [text, quoted] = await Promise.all([withForwarded(ev).then(withAttachments), quotedMessage(ev)]);
-  await runTurn(quoted ? `${text}\n\n${quoted}` : text, token, ev.messageId, sendDm);
+  const done = await ownerSaid(s.kv, token, ev.messageId, ev.content, quoted);
+  try {
+    await runTurn([text, drafted?.context, quoted].filter(Boolean).join("\n\n"), token, ev.messageId, sendDm);
+  } finally {
+    done();
+  }
+}
+
+/** Việc owner giao từ ngoài DM (tự tag mình): chạy trong phiên DM đang mở, trả lời ở DM. */
+export async function dmAsk(message: string, deliveryId: string): Promise<{ ok: boolean; error?: string }> {
+  const last = (await s.kv?.get(LAST_KEY)) as { chatId?: unknown } | undefined;
+  if (typeof last?.chatId !== "string") return { ok: false, error: "chưa biết chat DM của owner" };
+  return dmFollowUp(message, `dm:${last.chatId}:${await currentEpoch(last.chatId)}`, deliveryId);
 }
 
 /** One gateway turn in the DM session, with the live progress message, then the answer back to the owner. */
@@ -284,6 +297,7 @@ async function runTurn(message: string, token: string, deliveryId: string, sendD
   if (checked.unknown.length > 0) log(`link Lark không có trong kết quả tool ở ${deliveryId}: ${checked.unknown.join(" ")}`);
   const answer = dropHanGloss(checked.text);
   if (answer.left) log(`câu trả lời ${deliveryId} còn chữ Hán`);
+  await botSaid(s.kv, token, deliveryId, answer.text);
   const parts = splitReply(answer.text);
   const sendAnswer = larkDmSender(s.owner!, "markdown");
   for (const [i, part] of parts.entries()) {
@@ -356,6 +370,7 @@ export async function dmFollowUp(message: string, token: string, deliveryId: str
   await s.kv?.put(seenKey(deliveryId), Date.now());
   log(`việc nền ${deliveryId}: ${message.replace(/\s+/g, " ").slice(0, 80)}`);
   try {
+    await hostTurn(s.kv, token);
     await runTurn(message, token, deliveryId, larkDmSender(s.owner));
     return { ok: true };
   } catch (error) {

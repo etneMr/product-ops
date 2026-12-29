@@ -1,6 +1,6 @@
 import { defineChannel, GET } from "@grok/agent-sdk/channels";
 import * as z from "zod/v4";
-import { bindDm, dmStatus, startDm, stopDm, wakeDm } from "../lib/dm-listener";
+import { bindDm, dmAsk, dmStatus, startDm, stopDm, wakeDm } from "../lib/dm-listener";
 import { claimLarkListener } from "../lib/listen-lock";
 import { startMentions, stopMentions } from "../lib/mention-reply";
 import { larkDmSender, resolveOwnerOpenId } from "../lib/report/deliver";
@@ -33,7 +33,7 @@ export default defineChannel({
     stopWake = watchWake(wakeDm);
     if (process.env.LARK_MENTION_REPLY === "1") {
       const owner = await resolveOwnerOpenId();
-      if (owner) startMentions({ kv: host.kv, owner, auto: process.env.MENTION_AUTO !== "0", sendDm: larkDmSender(owner), log: (line) => logger(`[mention] ${line}`) });
+      if (owner) startMentions({ kv: host.kv, owner, auto: process.env.MENTION_AUTO !== "0", sendDm: larkDmSender(owner), ask: dmAsk, log: (line) => logger(`[mention] ${line}`) });
       else logger("[mention] chưa biết open_id của owner, không quét tin tag");
     }
     // repo-agent jobs outlive the server. Pick up the running ones and report the ones that ended while it was down.

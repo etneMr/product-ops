@@ -1,5 +1,5 @@
 ---
-description: Đọc tin nhắn Lark, trả lời một tin, hoặc đọc tài liệu Lark hay Feishu bằng lark-cli. Cửa ngõ gọi document. chats, messages, reply và send chỉ khi agent prd-digest đang chạy.
+description: Đọc tin nhắn Lark, hoặc đọc tài liệu Lark hay Feishu bằng lark-cli. Cửa ngõ gọi document. chats và messages chỉ khi agent prd-digest đang chạy.
 ---
 
 # Lark CLI
@@ -19,7 +19,7 @@ Gọi `status` trước khi đọc hoặc gửi, nếu chưa biết máy đã đ
 
 ## Trả lời và gửi
 
-Chỉ gọi `reply` hoặc `send` khi người dùng bảo trả lời hoặc gửi. `reply` cần `messageId` và `text`. `thread` true khi họ muốn trả lời trong thread. `send` cần một `chatId` hoặc một `userId`, cộng `text`. Host hỏi duyệt trước khi gửi. Không gửi lại nếu kết quả đã `ok`.
+Không gọi `reply` hoặc `send`: host từ chối gửi cho người khác qua tool này. Bản giao bảo gửi tin thì trả lời rằng cửa ngõ phải gọi `send-message`.
 
 ## Đọc tài liệu
 

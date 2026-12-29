@@ -298,10 +298,11 @@ function denied(action: LarkInput["action"]): LarkResult {
 
 export default defineTool({
   description:
-    "Đọc tài liệu và kiểm tra đăng nhập bằng lark-cli với danh tính user đã auth login. Cửa ngõ gọi status và document. document đọc một URL hoặc token Lark hoặc Feishu, có keyword thì chỉ lấy đoạn khớp. Không dùng cho URL Meegle project.larksuite.com. needsSetup hoặc needsLogin thì dừng và đưa lệnh trong error cho người dùng. chats tìm nhóm theo tên. messages không có query thì liệt kê 20 tin mới nhất của một chatId hoặc userId; có query thì tìm tin. reply trả lời một messageId. send gửi tin mới tới chatId hoặc userId. reply và send cần người dùng duyệt. Host từ chối chats, messages, reply và send khi prd-digest không phải subagent đang chạy.",
+    "Đọc tài liệu và kiểm tra đăng nhập bằng lark-cli với danh tính user đã auth login. Cửa ngõ gọi status và document. document đọc một URL hoặc token Lark hoặc Feishu, có keyword thì chỉ lấy đoạn khớp. Không dùng cho URL Meegle project.larksuite.com. needsSetup hoặc needsLogin thì dừng và đưa lệnh trong error cho người dùng. chats tìm nhóm theo tên. messages không có query thì liệt kê 20 tin mới nhất của một chatId hoặc userId; có query thì tìm tin. reply và send không gửi được cho người khác: cửa ngõ dùng send-message. Host từ chối chats, messages, reply và send khi prd-digest không phải subagent đang chạy.",
   inputSchema,
   effect: (input) => (input.action === "reply" || input.action === "send" ? "write" : "read"),
-  needsApproval: (input) => input.action === "reply" || input.action === "send",
+  // reply và send vào chatId luôn bị outboundBlock từ chối: từ chối ngay, đừng để owner chờ duyệt một việc không chạy được.
+  needsApproval: (input) => input.action === "send" && input.chatId === undefined,
   async execute(input, ctx): Promise<LarkResult> {
     if (isEvalSession(ctx.session)) {
       return { ok: false, action: input.action, text: "", error: "Phiên eval không gọi Lark." };

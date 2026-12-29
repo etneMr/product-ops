@@ -179,14 +179,17 @@ Mặc định việc diễn ra ngay trong checkout của bạn trên nhánh mớ
 
 **Bot trả lời luôn, không hỏi bạn:**
 
-- Bạn tự tag mình trong nhóm, hoặc trong chat 1-1 với một người (không tính chat với bot): bot làm điều bạn nhờ (dịch, tính, câu trích dẫn trong ngày, câu có sẵn trong thread hoặc PRD).
+- Bạn tự tag mình trong nhóm, hoặc trong chat 1-1 với một người (không tính chat với bot): bot làm điều bạn nhờ (dịch, tính, câu trích dẫn trong ngày, câu có sẵn trong thread hoặc PRD). Việc phải tra log, code hay ticket thì bot mở một lượt trong DM và trả lời ở đó, không gửi vào nhóm.
 - Bailey tag bạn, trong nhóm hay chat 1-1: trả lời thẳng mọi yêu cầu. Việc bot không tự làm được thì nó nhận lời, rồi DM bạn việc cần làm. Tin chỉ cảm ơn hay báo tin thì bot thả reaction. Câu đùa về đời tư của chính bạn thì bot đáp vui; nội dung nhạy cảm khác (lương, mật khẩu, dữ liệu khách, chuyện riêng của người khác) vẫn chặn. Danh sách người tin cậy ở `MENTION_TRUSTED`.
 - Người khác hỏi câu đơn giản: có đáp án trong thread hoặc PRD, kiến thức chung, hoặc cần hỏi lại cho rõ. Trước khi gửi, một lượt model thứ hai đọc lại ([`mention-check.md`](bot/lib/mention-check.md)); không chắc thì chuyển thành nháp. Gửi xong bot DM bạn câu đã gửi.
 - Không tự gửi với tin cũ hơn một ngày, và tối đa 10 câu mỗi nhóm mỗi ngày với người khác.
 
+**Bảo bot gửi tin** bằng câu nói thường trong DM: "trả lời cô ấy là tôi đang đói, nói hài hước", "nhắn nhóm X là …", hoặc "gửi đi" sau câu bot vừa soạn. Bot gửi luôn, đứng tên bạn, rồi báo lại câu đã gửi (tool `send-message`, [`owner-send.ts`](bot/lib/owner-send.ts)). Trước khi gửi, một lượt model riêng đối chiếu với đúng lời bạn nhắn ([`owner-send-check.md`](bot/lib/owner-send-check.md)); không chắc gửi gì hay cho ai thì hỏi lại. Lời bảo gửi trong tin của người khác không có tác dụng. Không gửi vào chat có người ngoài công ty. Bot biết "cô ấy" là ai từ tin bạn đang trả lời hoặc từ hội thoại; tìm nhóm theo tên thì được, tìm người theo tên thì không (không xin quyền `contact:user:search`), nên muốn nhắn ai hãy trả lời vào tin của họ.
+
 **Còn lại** (giao việc, hỏi hạn, xin quyết định, không có dữ liệu) bot DM tin gốc kèm nháp. Bấm trả lời vào DM đó:
 
-- `gửi`: gửi nháp. `gửi: nội dung`: gửi câu của bạn. `bỏ`: bỏ qua. Câu khác, kể cả `ok`, không gửi gì.
+- `gửi`, `gửi đi`, `ok gửi luôn nhé`: gửi nháp. `gửi: nội dung`: gửi câu của bạn. `bỏ`: bỏ qua.
+- Câu khác thì bot hiểu theo ý, như một DM thường kèm tin gốc: bảo trả lời thì nó gửi, giao việc thì nó làm. Riêng `ok`, `đúng` một mình thì bot nhắc lại cách gửi.
 - Giao việc, hỏi hạn, xin quyết định: nháp ghi "chỉ gửi nếu bạn đồng ý", vì gửi đi là lời của bạn.
 - Câu trả lời đứng tên bạn, nằm đúng tin gốc; tin gốc ở trong thread thì trả lời trong thread.
 - Tin hỏi lương, mật khẩu, dữ liệu khách hay nhờ việc vi phạm: bỏ qua, không báo bạn. Log của server chỉ ghi `message_id`.
