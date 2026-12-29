@@ -1,10 +1,12 @@
 import { execFile } from "node:child_process";
-import type { Incident } from "../contracts";
+import type { Incident, PersonalReport } from "../contracts";
 import { deliveryKey, hashOf } from "../idempotency";
 import type { IncidentStore } from "../incident-store";
 import { larkBin, redact, withLarkProfile } from "../lark-bin";
+import type { Board, CardTransport } from "./board";
+import { renderCard, type CardStatus, type LarkCard } from "./card";
 import { produceReport } from "./pipeline";
-import { renderDigest, renderNeedsInput, renderReport, sanitizeOutbound, type DigestLine } from "./render";
+import { renderBlocked, renderDigest, renderNeedsInput, renderReport, sanitizeOutbound, type DigestLine } from "./render";
 import type { ReportModel } from "./types";
 
 export type SendResult = { ok: true; externalId?: string } | { ok: false; error: string };
@@ -16,6 +18,10 @@ export type DeliverDeps = {
   /** Absent = delivery off: reports are still produced and saved, nothing is sent. */
   send: SendFn | undefined;
   recipient: string;
+  /** One card per incident, updated in place. Absent = plain text messages. */
+  board?: Board;
+  /** Link that opens a message in Lark; absent or undefined = the message goes out without one. */
+  linkOf?: (messageId: string) => Promise<string | undefined>;
   /** Messages sent today (calendar day key) and a way to add to it. */
   counter: { get: (day: string) => Promise<number>; add: (day: string, n: number) => Promise<void> };
   now?: () => Date;
@@ -25,7 +31,7 @@ export type DeliverDeps = {
   log?: (line: string) => void;
 };
 
-export type DeliverSummary = { produced: number; sent: number; blocked: number; digested: number; stale: number; capped: boolean };
+export type DeliverSummary = { produced: number; sent: number; blocked: number; /** Blocked reports the owner was told about. */ notified: number; digested: number; stale: number; capped: boolean };
 
 const num = (v: string | undefined, d: number) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
 export const deliverLimits = () => ({
@@ -53,15 +59,34 @@ async function done(store: IncidentStore, key: string): Promise<boolean> {
   return d !== undefined && d.status !== "failed";
 }
 
+/** The message that opened the incident: the thread root when stored, else the oldest one. */
+async function rootMessage(store: IncidentStore, incidentId: string) {
+  const messages = await store.incidentMessages(incidentId);
+  return messages.find((m) => m.messageId === m.rootMessageId) ?? [...messages].sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+}
+
+/** The card for a finished step, or undefined when cards are off. */
+async function cardFor(deps: DeliverDeps, incident: Incident, status: CardStatus, extra: { note?: string; report?: PersonalReport }): Promise<{ incidentId: string; card: LarkCard } | undefined> {
+  if (!deps.board) return undefined;
+  const now = (deps.now ?? (() => new Date()))();
+  return { incidentId: incident.incidentId, card: renderCard({ status, incident, source: await deps.board.source(incident.incidentId), now, ...extra }) };
+}
+
+/** A missing link never holds a report back. */
+async function linkTo(deps: DeliverDeps, messageId: string | undefined): Promise<string | undefined> {
+  if (!messageId || !deps.linkOf) return undefined;
+  return deps.linkOf(messageId).catch(() => undefined);
+}
+
 /** Claim, send, record. A failed send is marked failed so the next cycle may retry it. */
-async function sendOnce(deps: DeliverDeps, incidentId: string, version: number, text: string): Promise<boolean> {
+async function sendOnce(deps: DeliverDeps, incidentId: string, version: number, text: string, card?: { incidentId: string; card: LarkCard }): Promise<boolean> {
   const { store, send, recipient } = deps;
   if (!send) return false;
   const { claimed, key } = await store.claimDelivery(incidentId, version, recipient);
   if (!claimed) return false;
   let result: SendResult;
   try {
-    result = await send(text, key.slice(-40));
+    result = card && deps.board ? await deps.board.show(card.incidentId, card.card, key.slice(-40)) : await send(text, key.slice(-40));
   } catch (error) {
     result = { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
@@ -82,7 +107,7 @@ export async function deliverPending(deps: DeliverDeps): Promise<DeliverSummary>
   const lim = { ...deliverLimits(), ...(deps.maxAgeHours ? { maxAgeHours: deps.maxAgeHours } : {}), ...(deps.perCycle ? { perCycle: deps.perCycle } : {}), ...(deps.perDay ? { perDay: deps.perDay } : {}) };
   const log = deps.log ?? (() => undefined);
   const day = now.toISOString().slice(0, 10);
-  const summary: DeliverSummary = { produced: 0, sent: 0, blocked: 0, digested: 0, stale: 0, capped: false };
+  const summary: DeliverSummary = { produced: 0, sent: 0, blocked: 0, notified: 0, digested: 0, stale: 0, capped: false };
   const cutoff = now.getTime() - lim.maxAgeHours * 3_600_000;
 
   const pending: Candidate[] = [];
@@ -143,7 +168,10 @@ export async function deliverPending(deps: DeliverDeps): Promise<DeliverSummary>
         threadIds: [...new Set(messages.map((m) => m.threadId).filter((x): x is string => !!x))],
         chatIds: [...new Set(messages.map((m) => m.chatId))],
       });
-      if (await sendOnce(deps, incident.incidentId, 0, text)) {
+      const card = await cardFor(deps, incident, "need_owner", {
+        note: incident.project.status === "resolved" ? "Chưa đọc được thread nên chưa điều tra được. Bạn gửi thêm nội dung giúp." : "Chưa biết tin này thuộc project nào nên chưa điều tra tiếp được. Bạn cho biết tên project giúp.",
+      });
+      if (await sendOnce(deps, incident.incidentId, 0, text, card)) {
         summary.sent += 1;
         await spend();
       }
@@ -157,13 +185,20 @@ export async function deliverPending(deps: DeliverDeps): Promise<DeliverSummary>
     if (produced.status === "blocked") {
       summary.blocked += 1;
       log(`report ${incident.incidentId}: bị chặn: ${produced.reasons.join("; ")}`);
-      const text = sanitizeOutbound(`[product-ops] Báo cáo cho incident ${incident.incidentId} bị chặn, không gửi nội dung.\nLý do: ${produced.reasons.join("; ").slice(0, 600)}`);
-      if (await sendOnce(deps, `blocked-${incident.incidentId}`, incident.investigationVersion, text)) await spend();
+      if (!deps.send) continue;
+      const root = await rootMessage(store, incident.incidentId);
+      const text = renderBlocked(incident, produced.reasons, root, await linkTo(deps, root?.messageId));
+      const card = await cardFor(deps, incident, "need_data", { note: `**Chưa có kết quả đáng tin.** Báo cáo không qua được kiểm duyệt nên không gửi kèm.\nLý do: ${produced.reasons.join("; ")}` });
+      if (await sendOnce(deps, `blocked-${incident.incidentId}`, incident.investigationVersion, text, card)) {
+        summary.notified += 1;
+        await spend();
+      }
       continue;
     }
     summary.produced += produced.created ? 1 : 0;
     if (!deps.send) continue;
-    if (await sendOnce(deps, incident.incidentId, produced.report.reportVersion, renderReport(produced.report, incident))) {
+    const link = await linkTo(deps, (await rootMessage(store, incident.incidentId))?.messageId);
+    if (await sendOnce(deps, incident.incidentId, produced.report.reportVersion, renderReport(produced.report, incident, link), await cardFor(deps, incident, produced.report.outcome ?? "need_data", { report: produced.report }))) {
       summary.sent += 1;
       await spend();
     }
@@ -198,6 +233,51 @@ export async function resolveOwnerOpenId(env: NodeJS.ProcessEnv = process.env): 
   if (r.code !== 0) return undefined;
   const id = r.out.match(/"openId"\s*:\s*"(ou_[A-Za-z0-9]+)"/)?.[1];
   return id;
+}
+
+/** Card through the bot identity. Only the app that sent a card may change it, so updates use the bot too. */
+export function larkCardTransport(openId: string): CardTransport {
+  const parse = (r: { code: number; out: string; err: string }): SendResult => {
+    if (r.code !== 0) return { ok: false, error: redact(`${r.err} ${r.out}`).trim().slice(0, 300) || `lark-cli thoát mã ${r.code}` };
+    try {
+      const json = JSON.parse(r.out.slice(r.out.indexOf("{"))) as { ok?: boolean; code?: number; data?: { message_id?: string } };
+      if (json.ok === false || (json.code ?? 0) !== 0) return { ok: false, error: "lark-cli báo lỗi" };
+      return { ok: true, ...(json.data?.message_id ? { externalId: json.data.message_id } : {}) };
+    } catch {
+      return { ok: false, error: "không đọc được phản hồi lark-cli" };
+    }
+  };
+  return {
+    send: async (card, key) => parse(await run(["im", "+messages-send", "--as", "bot", "--user-id", openId, "--msg-type", "interactive", "--content", JSON.stringify(card), "--idempotency-key", key.slice(0, 50), "--format", "json"])),
+    update: async (messageId, card) => parse(await run(["im", "messages", "patch", "--as", "bot", "--message-id", messageId, "--data", JSON.stringify({ content: JSON.stringify(card) }), "--format", "json"])),
+  };
+}
+
+type LarkLinkFields = { chat_id?: string; message_position?: string; thread_message_position?: string; message_app_link?: string };
+
+/**
+ * For a message with a thread Lark returns a thread link with position -1,
+ * which did not open for the owner. The place in the group chat does, so it
+ * wins; a reply inside a thread has no such place and keeps Lark's link.
+ */
+export function groupLink(m: LarkLinkFields | undefined): string | undefined {
+  const inThread = m?.thread_message_position !== undefined && Number(m.thread_message_position) >= 0;
+  if (m?.chat_id && /^oc_\w+$/.test(m.chat_id) && /^\d+$/.test(m.message_position ?? "") && !inThread) {
+    return `https://applink.larksuite.com/client/chat/open?openChatId=${m.chat_id}&position=${m.message_position}`;
+  }
+  return m?.message_app_link;
+}
+
+/** Read as the user: the bot is not a member of the watched groups. */
+export async function larkMessageLink(messageId: string): Promise<string | undefined> {
+  const r = await run(["im", "+messages-mget", "--as", "user", "--message-ids", messageId, "--format", "json"]);
+  if (r.code !== 0) return undefined;
+  try {
+    const json = JSON.parse(r.out.slice(r.out.indexOf("{"))) as { data?: { messages?: LarkLinkFields[] } };
+    return groupLink(json.data?.messages?.[0]);
+  } catch {
+    return undefined;
+  }
 }
 
 /** DM through the bot identity (tenant token). The idempotency key makes a repeated call a no-op at Lark. */

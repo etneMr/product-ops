@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { agentSpec, claudeOnly, GATEWAY, loadClaudeRuntime, type ClaudeRuntime, type RoleSpec } from "./claude-models";
-import { afterReport, withReport } from "./claude-handoff";
+import { afterReport, withListener, withReport } from "./claude-handoff";
 import { isClaudeLimit } from "./claude-limit";
 import { ClaudeMcpHost, type HostTool } from "./claude-mcp-host";
 import { ClaudeStream, mcpToolName, type ClaudeEvent, type ClaudeUsage, type RunnerUpdate } from "./claude-stream";
@@ -37,7 +37,13 @@ type TurnOutcome = {
   cancellationReason?: "signal";
   usage?: ClaudeUsage;
 };
-type Options = { logger?: (line: string) => void; command?: string; cwd?: string };
+type Options = { logger?: (line: string) => void; command?: string; cwd?: string; maxTurns?: number };
+
+/** `PRODUCT_OPS_MAX_TURNS`: số lượt phòng chính chạy cùng lúc, mặc định 3. */
+const maxTurns = (): number => {
+  const value = Number(process.env.PRODUCT_OPS_MAX_TURNS);
+  return Number.isInteger(value) && value >= 1 ? value : 3;
+};
 
 const SKILLS_URL = new URL("../skills/", import.meta.url);
 const BUILTIN_AGENTS = ["claude", "claude-code-guide", "Explore", "general-purpose", "Plan", "statusline-setup", "web-fetch"];
@@ -60,10 +66,45 @@ export function claudeRunnerInWindow(options: Options = {}): ClaudeRunner | unde
 export class ClaudeRunner {
   private readonly host = new ClaudeMcpHost();
   private readonly children = new Set<ChildProcess>();
+  private readonly waiting: (() => void)[] = [];
+  private running = 0;
 
   constructor(private readonly options: Options = {}) {}
 
+  /** Nhiều tin tới cùng lúc thì xếp hàng: mỗi lượt là một tiến trình Claude và ăn chung một hạn mức. */
   async runTurn(request: TurnRequest): Promise<TurnOutcome> {
+    if (!(await this.enter(request.signal))) return { status: "cancelled", cancellationReason: "signal" };
+    try {
+      return await this.runNow(request);
+    } finally {
+      this.running -= 1;
+      this.waiting.shift()?.();
+    }
+  }
+
+  private async enter(signal?: AbortSignal): Promise<boolean> {
+    const max = this.options.maxTurns ?? maxTurns();
+    while (this.running >= max) {
+      if (signal?.aborted) return false;
+      await new Promise<void>((resolve) => {
+        const go = () => {
+          signal?.removeEventListener("abort", stop);
+          resolve();
+        };
+        const stop = () => {
+          const at = this.waiting.indexOf(go);
+          if (at >= 0) this.waiting.splice(at, 1);
+          resolve();
+        };
+        signal?.addEventListener("abort", stop, { once: true });
+        this.waiting.push(go);
+      });
+    }
+    this.running += 1;
+    return true;
+  }
+
+  private async runNow(request: TurnRequest): Promise<TurnOutcome> {
     const saved = request.isFirstTurn ? undefined : await readSession(request);
     if (saved !== undefined) {
       const resumed = await this.attempt(request, saved, true);
@@ -87,7 +128,10 @@ export class ClaudeRunner {
       sessionId: request.sessionId,
       roles: roleTools(runtime, request),
       announced: (callId) => announcer.wait(callId),
-      handoff: (agent, prompt) => withReport(agent, prompt, stream.reports),
+      handoff: (agent, prompt) => {
+        const reported = withReport(agent, prompt, stream.reports);
+        return withListener(agent, reported ?? prompt, request.prompt) ?? reported;
+      },
       reported: afterReport,
     });
     const dir = await mkdtemp(path.join(tmpdir(), "product-ops-claude-"));

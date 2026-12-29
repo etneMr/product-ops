@@ -5,7 +5,7 @@ export default defineConnection({
   headers: { "X-Mcp-Token": "${MEEGLE_MCP_TOKEN}" },
   advertiseTools: true,
   optional: true,
-  tools: ["get_workitem_brief", "get_workitem_field_meta", "list_todo", "search_by_mql", "search_project_info"],
+  tools: ["get_workitem_brief", "get_workitem_field_meta", "get_workitem_op_record", "list_workitem_comments", "list_todo", "search_by_mql", "search_project_info"],
   disallowedTools: [
     "add_comment",
     "create_fixed_view",

@@ -18,6 +18,14 @@ for (const [port, what] of [[3000, "npm run dev"], [dmPort, "npm run dm"]]) {
 }
 
 process.env.LARK_DM_LISTEN = "1";
+// Lọc bug trước khi báo: tin thường không mở phiên, chỉ bug được điều tra và gửi. Đặt =0 để tắt từng phần.
+process.env.LARK_INCIDENT_PIPELINE ??= "1";
+process.env.INCIDENT_INVESTIGATE ??= "1";
+process.env.REPORT_DELIVER ??= "1";
+// Đọc thông báo Meegle bot gửi owner trong Lark. Đặt =0 để tắt.
+process.env.MEEGLE_CHAT_LISTEN ??= "1";
+// DM owner khi ticket có việc cần làm. Đặt =0 để chỉ xem trong app.
+process.env.MEEGLE_DM ??= "1";
 process.env.LARK_RELAY_POLL_MS ??= String(5 * 60_000);
 
 if (process.platform === "darwin") {

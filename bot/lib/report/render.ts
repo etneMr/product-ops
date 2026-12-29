@@ -1,7 +1,8 @@
-import type { Incident, PersonalReport } from "../contracts";
+import type { Incident, IncomingMessage, PersonalReport } from "../contracts";
 import { redactSecrets, stripRich } from "../investigate/redact";
 
 const MAX_CHARS = 6_000;
+export const LARK_LINK = /^https:\/\/applink\.(?:larksuite|feishu)\.(?:com|cn)\/client\/[^\s()<>]+$/;
 const clip = (text: string, n: number) => (text.length <= n ? text : `${text.slice(0, n - 1).trimEnd()}…`);
 
 /** Last safety pass on anything that leaves the machine: no credential lines, links reduced to their host. */
@@ -15,15 +16,34 @@ function cut(text: string): string {
 
 const bullets = (items: readonly string[]) => (items.length ? items.map((i) => `- ${i}`).join("\n") : "- (không có)");
 
+/** A Lark message link, added after the safety pass because that pass reduces every link to its host. */
+export function withLink(text: string, link: string | undefined): string {
+  return link && LARK_LINK.test(link) ? `${text}\n\nMở tin gốc: ${link}` : text;
+}
+
+/** An `<at>` tag in a sent message would mention that person again. */
+export const plainMentions = (text: string) => text.replace(/<at\b[^>]*>([^<]*)<\/at>/g, "@$1");
+
+/** The report itself is unusable: the owner still gets the original message, its link, and why. */
+export function renderBlocked(incident: Pick<Incident, "incidentId">, reasons: readonly string[], root: Pick<IncomingMessage, "sender" | "content"> | undefined, link?: string): string {
+  const parts = [
+    "[product-ops] Có tin nghi là bug, nhưng báo cáo điều tra không đạt kiểm duyệt nên không gửi kèm",
+    ...(root ? [`Tin gốc (${root.sender.name || "không rõ tên"}):\n${clip(plainMentions(root.content).trim() || "(không có chữ)", 900)}`] : []),
+    clip(`Lý do bị chặn: ${reasons.join("; ")}`, 600),
+    `incident: ${incident.incidentId}`,
+  ];
+  return withLink(cut(sanitizeOutbound(parts.join("\n\n"))), link);
+}
+
 /** Mechanical layout of the eight sections. Prose comes from the gated report, not from here. */
-export function renderReport(report: PersonalReport, incident: Pick<Incident, "incidentId" | "project">): string {
+export function renderReport(report: PersonalReport, incident: Pick<Incident, "incidentId" | "project">, link?: string): string {
   // Each section has its own cap, so a long one never pushes the later sections (approval, sources) out.
   const sections = [
     `[product-ops] Báo cáo incident ${report.incidentId} (v${report.reportVersion})`,
     `Project: ${incident.project.status === "resolved" ? incident.project.project : "chưa xác định"}`,
     clip(`1. Điều đã xảy ra\n${report.summary}`, 900),
     clip(`2. Bằng chứng đã xác nhận\n${bullets(report.facts.map((f) => `${f.text} [${f.evidenceIds.join(", ")}]`))}`, 1_300),
-    clip(`3. Thiếu hoặc mâu thuẫn\n${bullets(report.missing)}`, 900),
+    clip(`3. Thiếu hoặc mâu thuẫn\n${bullets([...(report.cutNote ? [report.cutNote] : []), ...(report.notes ?? []), ...report.missing])}`, 900),
     clip(`4. Giả thuyết\n${bullets(report.hypotheses.map((h) => `${h.text} (độ tin cậy ${Math.round(h.confidence * 100)}%)`))}`, 700),
     clip(`5. Vùng code liên quan\n${bullets(report.codeAreas)}`, 400),
     ...(report.codeTrace?.length ? [clip(`5b. Truy vết code (git, do máy dựng)\n${bullets(report.codeTrace)}`, 1_100)] : []),
@@ -31,7 +51,7 @@ export function renderReport(report: PersonalReport, incident: Pick<Incident, "i
     clip(`7. Cần bạn duyệt\n${bullets(report.approvalActions)}`, 500),
     clip(`8. Nguồn\nchat: ${report.refs.chatIds.join(", ") || "-"}\nthread: ${report.refs.threadIds.join(", ") || "-"}\ntin gốc: ${report.refs.rootMessageIds.join(", ") || "-"}\ntin dùng: ${report.refs.messageIds.length} tin`, 500),
   ];
-  return cut(sanitizeOutbound(sections.join("\n\n")));
+  return withLink(cut(sanitizeOutbound(sections.join("\n\n"))), link);
 }
 
 /** Short notice for an incident that cannot proceed without the owner. */

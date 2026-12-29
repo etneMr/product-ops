@@ -6,9 +6,10 @@ import { dispatchOpenBatches } from "./batch-dispatch";
 import { createAdapters, gitLocator } from "./investigate/adapters";
 import { pinRepo } from "./source-trace/pin";
 import { loadSourceRepos } from "./source-repos";
+import { checkAnswered } from "./answered";
 import { loadRpcMethods, logQueryPicker } from "./investigate/pick-log-query";
 import { loadRepoMap, repoPicker } from "./investigate/pick-repos";
-import { claudeSourceSearcher, claudeImageDescriber, claudeVideoDescriber, larkImageDownloader, larkVideoDownloader, swiftFrameExtractor } from "./investigate/image-reader";
+import { claudeChallenger, claudeSourceSearcher, claudeImageDescriber, claudeVideoDescriber, larkImageDownloader, larkVideoDownloader, swiftFrameExtractor } from "./investigate/image-reader";
 import { investigate } from "./investigate/coordinator";
 import { projectResolver } from "./investigate/resolve-project";
 import type { McpReader } from "./investigate/branches/meegle";
@@ -22,7 +23,8 @@ import { relayHeader } from "./relay-targets";
 import type { ProjectKeywords } from "./signal-features";
 import type { ThreadPage } from "./thread-poll";
 import { projectChoices, projectsForChat } from "./chat-projects";
-import { reportRound } from "./report/runtime";
+import type { Board } from "./report/board";
+import { ownerBoard, reportRound } from "./report/runtime";
 import { planTriageModel, type TriageModel } from "./triage";
 
 /** im.message.receive_v1 is bot-only, so the user identity polls the chats instead. */
@@ -61,6 +63,18 @@ export function incidentPipelineEnabled(): boolean {
 export function investigationEnabled(): boolean {
   return incidentPipelineEnabled() && process.env.INCIDENT_INVESTIGATE === "1";
 }
+
+export const envNumber = (name: string, fallback: number): number => {
+  const value = Number(process.env[name]);
+  return process.env[name]?.trim() && Number.isFinite(value) && value >= 0 ? value : fallback;
+};
+/** One investigation can read code with a large model, so the listener has a ceiling per poll and per day. */
+export const investigateLimits = () => ({
+  perPoll: envNumber("INCIDENT_MAX_PER_POLL", 2),
+  perDay: envNumber("INCIDENT_MAX_PER_DAY", 10),
+  cooldownMs: envNumber("INCIDENT_COOLDOWN_MINUTES", 60) * 60_000,
+  maxAgeMs: envNumber("INCIDENT_MAX_AGE_HOURS", 72) * 3_600_000,
+});
 
 export type RelayPhase = "stopped" | "starting" | "ready" | "exited";
 
@@ -171,6 +185,8 @@ type State = {
   lastError?: string;
   retryAt?: number;
   attempts: number;
+  /** Điều tra đã bắt đầu trong vòng đọc này, tính chung mọi nhóm. */
+  investigatedThisPoll: number;
   /** Máy thức dậy giữa một lần đọc: đọc lại ngay sau lần đó. */
   woke?: boolean;
   received: number;
@@ -194,6 +210,7 @@ function state(): State {
       seen: new Map(),
       since: new Map(),
       attempts: 0,
+      investigatedThisPoll: 0,
       received: 0,
       sent: 0,
       failed: 0,
@@ -250,7 +267,7 @@ export function bindRelay(args: { send: SendMessageFn; kv: HostKvApi; mcp?: McpR
   void loadDirectory(s).catch(() => undefined);
 }
 
-function cli(args: string[], timeout = 30_000): Promise<CliResult> {
+export function cli(args: string[], timeout = 30_000): Promise<CliResult> {
   const bin = larkBin();
   if (!bin) return Promise.resolve({ code: 127, text: "Không thấy lark-cli trên máy này." });
   return new Promise((resolve) => {
@@ -301,7 +318,7 @@ function listMessages(chatId: string, start?: number): Promise<CliResult> {
   ]);
 }
 
-function errorText(result: CliResult): string {
+export function errorText(result: CliResult): string {
   const error = result.json?.error as { message?: string; hint?: string } | undefined;
   if (error?.message) return `${error.message}${error.hint ? ` — ${error.hint}` : ""}`;
   return result.text || `lark-cli mã ${result.code}`;
@@ -486,6 +503,7 @@ function investigator(s: State): ((incidentId: string) => Promise<{ state: strin
     source: { repoPath: (p) => catalogRepo(s, p), locate: gitLocator, pin: (r) => pinRepo(r), repoByName: async (id) => loadRepoMap()?.repos.find((r) => r.id === id), search: claudeSourceSearcher(), extraRepos: async () => loadSourceRepos(), pickRepos: repoPicker(planTriageModel(60_000), loadRepoMap(), async (id) => (await loadDirectory(s))?.chats.find((c) => c.chatId === id)?.name), projectName: (p) => catalogName(s, p) },
     mcp: s.mcp,
     pickLogQuery: logQueryPicker(planTriageModel(60_000), loadRpcMethods()),
+    challenge: claudeChallenger(),
     image: { download: larkImageDownloader(), describe: claudeImageDescriber(), video: { download: larkVideoDownloader(), frames: swiftFrameExtractor(), describe: claudeVideoDescriber() } },
     prd: files || prdService ? { loadRows: prdRows, projectName: (p) => catalogName(s, p), service: prdService } : undefined,
   });
@@ -504,12 +522,33 @@ function investigator(s: State): ((incidentId: string) => Promise<{ state: strin
     });
 }
 
+const chatNameOf = (s: State) => async (chatId: string) => (await loadDirectory(s))?.chats.find((c) => c.chatId === chatId)?.name;
+
+/** The owner sees the card when work starts; the report round fills it in, a failure says so. */
+function withCard(run: ((id: string) => Promise<{ state: string }>) | undefined, board: Board | undefined) {
+  if (!run || !board) return run;
+  return async (incidentId: string) => {
+    await board.status(incidentId, "investigating", "Đang đọc thread, ảnh, log và code. Thẻ này sẽ tự cập nhật khi có kết quả.");
+    const failed = () => board.status(incidentId, "failed", "Điều tra dừng giữa chừng vì lỗi kỹ thuật, chưa có kết quả.");
+    try {
+      const result = await run(incidentId);
+      if (result.state.startsWith("failed")) await failed();
+      return result;
+    } catch (error) {
+      await failed();
+      throw error;
+    }
+  };
+}
+
 /** Once per listener start: pick up investigations a crash or restart left behind. */
-async function resumeInvestigations(s: State, run: (id: string) => Promise<{ state: string }>): Promise<void> {
+async function resumeInvestigations(s: State, run: (id: string) => Promise<{ state: string }>, budget: { left: () => Promise<number>; use: () => Promise<void> }): Promise<void> {
   if (!s.store || s.resumedGeneration === s.generation) return;
   s.resumedGeneration = s.generation;
   const open = (await s.store.listResumable()).filter((i) => i.state !== "new").slice(0, 3);
   for (const inc of open) {
+    if ((await budget.left()) <= 0) break;
+    await budget.use();
     try {
       const r = await run(inc.incidentId);
       relayLog(`resume ${inc.incidentId}: ${r.state}`);
@@ -534,15 +573,29 @@ async function dispatchBatches(s: State, chat: RelayChat, generation: number): P
     triageWarned = true;
     relayLog("triage chưa có model (bot/subagents/classify/model.dev.local.json): tin cần phân loại đi thẳng vào room, không mở incident");
   }
-  const run = investigator(s);
-  if (run) await resumeInvestigations(s, run);
+  const board = s.kv ? await ownerBoard({ store, kv: s.kv, chatName: chatNameOf(s), log: relayLog }) : undefined;
+  const run = withCard(investigator(s), board);
+  const limits = investigateLimits();
+  const dayKey = `ops/investigate-count/${new Date().toISOString().slice(0, 10)}`;
+  const usedToday = async () => Number(((await s.kv?.get(dayKey)) as { n?: number } | undefined)?.n ?? 0);
+  const budget = {
+    left: async () => Math.min(limits.perPoll - s.investigatedThisPoll, limits.perDay - (await usedToday())),
+    use: async () => {
+      s.investigatedThisPoll += 1;
+      await s.kv?.put(dayKey, { n: (await usedToday()) + 1 });
+    },
+  };
+  if (run) await resumeInvestigations(s, run, budget);
   const summary = await dispatchOpenBatches({
+    ...(run ? { budget, cooldownMs: limits.cooldownMs, maxAgeMs: limits.maxAgeMs } : {}),
     store,
     chatId: chat.chatId,
     send,
     investigate: run,
     investigateUnresolved: !!loadRepoMap(),
     triage,
+    onAnswered: board && ((incidentId, reason) => board.status(incidentId, "settled", reason, { onlyExisting: true })),
+    answered: triage && ((messages) => checkAnswered(triage, messages)),
     projects: await projectKeywords(s, chat.chatId),
     buildPrompt: (batch, lines, incidentId) => batchPrompt(batch, chat, lines, incidentId),
     isCurrent: () => generation === s.generation,
@@ -566,8 +619,10 @@ async function dispatchBatches(s: State, chat: RelayChat, generation: number): P
     },
   });
   s.failed += summary.failed;
-  if (summary.investigated + summary.nonBug + summary.retried + summary.failed + summary.deferred > 0) {
-    relayLog(`${chat.name}: ${summary.investigated} điều tra, ${summary.nonBug} không phải lỗi, ${summary.retried} thử lại, ${summary.failed} bỏ, ${summary.deferred} chờ lần sau`);
+  if (summary.answered > 0) relayLog(`${chat.name}: ${summary.answered} trả lời khép lại, không điều tra lại`);
+  if (summary.stale + summary.merged > 0) relayLog(`${chat.name}: ${summary.stale} nhóm tin quá cũ bỏ qua, ${summary.merged} trả lời gộp vào điều tra đang chạy`);
+  if (summary.investigated + summary.nonBug + summary.unclear + summary.retried + summary.failed + summary.deferred > 0) {
+    relayLog(`${chat.name}: ${summary.investigated} điều tra, ${summary.nonBug} không phải lỗi, ${summary.unclear} chưa chắc, ${summary.retried} thử lại, ${summary.failed} bỏ, ${summary.deferred} chờ lần sau`);
   }
 }
 
@@ -669,6 +724,7 @@ async function pollOnce(generation: number): Promise<void> {
   const s = state();
   const subscriptions = await loadSubscriptions(s);
   const errors: string[] = [];
+  s.investigatedThisPoll = 0;
   for (const chat of subscriptions) {
     if (generation !== s.generation || !s.wanted) return;
     if (!s.subscriptions?.some((sub) => sub.chatId === chat.chatId)) continue;
@@ -681,7 +737,7 @@ async function pollOnce(generation: number): Promise<void> {
   if (generation !== s.generation || !s.wanted) return;
   if (investigationEnabled() && s.store && s.kv) {
     try {
-      await reportRound({ store: s.store, kv: s.kv, log: relayLog });
+      await reportRound({ store: s.store, kv: s.kv, chatName: chatNameOf(s), log: relayLog });
     } catch (error) {
       relayLog(`report lỗi: ${error instanceof Error ? error.message : "không rõ"}`);
     }

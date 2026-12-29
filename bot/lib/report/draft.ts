@@ -9,6 +9,8 @@ import { JudgeVerdict, ReportBody, ReportError, type ReportModel } from "./types
 export const EXCERPT_CAP = 6_000;
 
 export const reportBrief = () => readFileSync(new URL("./report-brief.md", import.meta.url), "utf8");
+/** Only added when the challenge step ran, so the brief is unchanged while it is off. */
+const challengeNote = () => readFileSync(new URL("./challenge-note.md", import.meta.url), "utf8");
 export const judgeBrief = () => readFileSync(new URL("./judge-brief.md", import.meta.url), "utf8");
 
 /** Evidence goes between two lines holding a batch-specific token; text containing the token is cut. */
@@ -60,7 +62,8 @@ async function callWithRetry<T>(model: ReportModel, system: string, request: str
 
 export function draftReport(model: ReportModel, incident: Incident, evidence: readonly EvidenceItem[], issues: readonly string[] = []): Promise<ReportBody> {
   const extra = issues.length ? `\n\nBản trước bị nhận xét, hãy sửa:\n${issues.map((i) => `- ${i}`).join("\n")}` : "";
-  return callWithRetry(model, reportBrief(), evidenceBlock(incident, evidence) + extra, ReportBody);
+  const challenged = evidence.some((e) => e.type === "challenge" && (e.status === "success" || e.status === "conflict"));
+  return callWithRetry(model, challenged ? `${reportBrief()}\n${challengeNote()}` : reportBrief(), evidenceBlock(incident, evidence) + extra, ReportBody);
 }
 
 export function judgeReport(model: ReportModel, incident: Incident, evidence: readonly EvidenceItem[], body: ReportBody): Promise<JudgeVerdict> {

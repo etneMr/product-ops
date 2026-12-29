@@ -15,7 +15,7 @@ const USABLE = new Set(["success", "conflict"]);
 
 function strings(body: ReportBody): string[] {
   return [
-    body.summary, body.nextAction,
+    body.title, body.summary, body.nextAction,
     ...body.facts.map((f) => f.text), ...body.missing, ...body.hypotheses.map((h) => h.text),
     ...body.codeAreas, ...body.approvalActions,
   ];

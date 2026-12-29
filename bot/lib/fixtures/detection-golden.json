@@ -60,6 +60,21 @@
     { "id": "n20-obsolete", "lang": "vi", "kind": "non_bug", "severity": "none", "expect": "none", "text": "thư viện này lỗi thời rồi, nên nâng cấp ở sprint sau" },
     { "id": "n21-error-budget", "lang": "en", "kind": "non_bug", "severity": "none", "expect": "none", "text": "Notes: error budget policy for next quarter was approved" },
     { "id": "n22-off", "lang": "vi", "kind": "non_bug", "severity": "none", "expect": "none", "text": "Ngày mai mình nghỉ, nhờ anh cover giúp" },
-    { "id": "n23-cannot-know", "lang": "vi", "kind": "non_bug", "severity": "none", "expect": "none", "text": "Cái này không biết được ai làm, để hỏi lại anh Nam", "knownFailing": "mẫu 'không … được' trong ba từ quá rộng; chỉ tốn một lượt classify" }
+    { "id": "n23-cannot-know", "lang": "vi", "kind": "non_bug", "severity": "none", "expect": "none", "text": "Cái này không biết được ai làm, để hỏi lại anh Nam", "knownFailing": "mẫu 'không … được' trong ba từ quá rộng; chỉ tốn một lượt classify" },
+    {"id": "c30-zh-no-messages", "lang": "zh", "kind": "bug", "severity": "critical", "expect": "work", "text": "新版本与老版本都收不到消息"},
+    {"id": "c31-zh-images-down", "lang": "zh", "kind": "bug", "severity": "critical", "expect": "work", "text": "这四个站都打不开图片，请协助检查"},
+    {"id": "c32-zh-queue-stuck", "lang": "zh", "kind": "bug", "severity": "critical", "expect": "work", "text": "现在客户这边没有自动分配对话，全部都卡在队列"},
+    {"id": "c33-en-prod-alert", "lang": "en", "kind": "bug", "severity": "critical", "expect": "work", "text": "[PROD ALERT] Password guessing on the new system, about 8 tries per minute"},
+    {"id": "c34-en-urgent-api", "lang": "en", "kind": "bug", "severity": "critical", "expect": "work", "text": "urgent, someone outside is using the old chat session API"},
+    {"id": "c35-zh-attacked", "lang": "zh", "kind": "bug", "severity": "critical", "expect": "work", "text": "被攻击了？"},
+    {"id": "b30-zh-slow-reply", "lang": "zh", "kind": "bug", "severity": "normal", "expect": "work", "text": "发送回复消息给玩家时，由于加载时间过长，导致回复速度很慢"},
+    {"id": "b31-zh-bug-no-space", "lang": "zh", "kind": "bug", "severity": "normal", "expect": "work", "text": "又卡BUG了"},
+    {"id": "b32-zh-not-closed", "lang": "zh", "kind": "bug", "severity": "normal", "expect": "work", "text": "麻烦查一下，这个会话为什么没有自动关闭"},
+    {"id": "b33-zh-draft-lost", "lang": "zh", "kind": "bug", "severity": "normal", "expect": "work", "text": "打了字不发出去，换到其他窗口再换回来字就会消失"},
+    {"id": "n30-zh-ok", "lang": "zh", "kind": "non_bug", "severity": "none", "expect": "none", "text": "好的"},
+    {"id": "n31-zh-digest-empty", "lang": "zh", "kind": "non_bug", "severity": "none", "expect": "none", "text": "每日问题汇总 统计时间：12月15日 16:45 — 12月16日 16:45 本时间段内无新增问题。"},
+    {"id": "n32-zh-call", "lang": "zh", "kind": "non_bug", "severity": "none", "expect": "none", "text": "打电话给他，还没有接"},
+    {"id": "n33-zh-praise", "lang": "zh", "kind": "non_bug", "severity": "none", "expect": "none", "text": "我自己试了一下新系统，好使的"},
+    {"id": "n34-zh-thanks", "lang": "zh", "kind": "non_bug", "severity": "none", "expect": "none", "text": "辛苦了"}
   ]
 }

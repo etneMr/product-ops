@@ -5,6 +5,7 @@ import path from "node:path";
 import { larkBin, withLarkProfile } from "../lark-bin";
 import { runCli } from "../plan-model";
 import type { ImageDeps, ImageRef, VideoRef } from "./branches/image";
+import { CHALLENGE_RULES } from "./branches/challenge";
 import { SEARCH_RULES, type SymptomSearch } from "./branches/source-search";
 
 const MAX_BYTES = 5_000_000;
@@ -157,13 +158,13 @@ export function claudeVideoDescriber(model = "haiku", timeoutMs = 200_000): NonN
 }
 
 /** Symptom search through `claude -p`: Read, Grep and Glob only, confined to the repository. */
-export function claudeSourceSearcher(model = process.env.SOURCE_SEARCH_MODEL || "sonnet", timeoutMs = 300_000): SymptomSearch {
+export function claudeSourceSearcher(model = process.env.SOURCE_SEARCH_MODEL || "sonnet", timeoutMs = 300_000, rules = SEARCH_RULES): SymptomSearch {
   return async (repo, brief, remainingMs = timeoutMs) => {
     const env: NodeJS.ProcessEnv = {};
     for (const [k, v] of Object.entries(process.env)) if (!/^(ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDECODE$)/.test(k)) env[k] = v;
     const out = await runCli({
       command: "claude",
-      args: ["-p", "--model", model, "--system-prompt", SEARCH_RULES, "--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob",
+      args: ["-p", "--model", model, "--system-prompt", rules, "--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob",
         "--add-dir", repo.path, "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--output-format", "json"],
       input: brief,
       cwd: repo.path,
@@ -175,6 +176,11 @@ export function claudeSourceSearcher(model = process.env.SOURCE_SEARCH_MODEL || 
     if (parsed.is_error || typeof parsed.result !== "string") throw new Error("claude báo lỗi khi tìm source");
     return parsed.result;
   };
+}
+
+/** The challenge step, off unless `INCIDENT_CHALLENGE=1`. The listener and `candidate` both read this, so they measure and run the same flow. */
+export function claudeChallenger(env: NodeJS.ProcessEnv = process.env): SymptomSearch | undefined {
+  return env.INCIDENT_CHALLENGE === "1" ? claudeSourceSearcher(env.CHALLENGE_MODEL || "sonnet", undefined, CHALLENGE_RULES) : undefined;
 }
 
 /**

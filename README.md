@@ -41,6 +41,12 @@ PRD_TOKEN=<token của kho PRD, tạo bằng `prd token create` trong repo rag-b
 BIFROST_API_KEY=<key Bifrost, để tra log Grafana>
 ```
 
+Muốn theo dõi ticket Meegle liên quan tới bạn thì thêm một biến (Userkey lấy bằng cách nhấp đúp avatar trong trang hồ sơ Meegle):
+
+```bash
+MEEGLE_OWNER_USER_KEY=<Userkey Meegle của bạn>
+```
+
 Kiểm tra Lark CLI:
 
 ```bash
@@ -66,6 +72,30 @@ Cho cả ngày làm việc, nghe cả DM lẫn nhóm và giữ máy Mac không t
 ```bash
 npm run day
 ```
+
+Tin nhóm đi qua bộ lọc trước khi tới bạn: từ khóa (không gọi model) → `haiku` phân loại → chỉ bug mới được điều tra và gửi báo cáo. Tin thường, tin chưa chắc là lỗi, và tin cũ hơn 72 giờ không gửi gì. `npm run dev` không bật bộ lọc này và vẫn mở một phiên cho mỗi tin nhóm.
+
+| Biến | Mặc định | Ý nghĩa |
+| --- | --- | --- |
+| `INCIDENT_MAX_PER_POLL` | 2 | Số lượt điều tra mỗi vòng đọc, tính chung mọi nhóm |
+| `INCIDENT_MAX_PER_DAY` | 10 | Số lượt điều tra mỗi ngày (theo giờ UTC); bug vượt trần chờ hôm sau |
+| `INCIDENT_COOLDOWN_MINUTES` | 60 | Trả lời mới trong thread vừa điều tra thì chờ rồi gộp vào một lượt. Trước lượt đó, model nhỏ đọc thread: nhóm đã trả lời xong thì không điều tra lại |
+| `INCIDENT_MAX_AGE_HOURS` | 72 | Tin cũ hơn thì bỏ qua |
+| `INCIDENT_CHALLENGE` | tắt | `1`: trước khi viết báo cáo, thêm một lượt sonnet thử tìm bằng chứng đây không phải bug (xem [Candidate](docs/terminal.md#candidate)). Đổi model bằng `CHALLENGE_MODEL` |
+| `REPORT_MAX_PER_CYCLE`, `REPORT_MAX_PER_DAY` | 3, 10 | Số tin gửi cho bạn |
+| `PRODUCT_OPS_MAX_TURNS` | 3 | Số phiên phòng chính chạy cùng lúc, kể cả DM |
+
+Muốn về cách cũ thì chạy `LARK_INCIDENT_PIPELINE=0 npm run day`.
+
+`npm run day` cũng đọc đoạn chat riêng giữa bạn và Meegle bot trong Lark mỗi 5 phút. Chỉ xử lý: bạn được nhắc, comment mới, bug mở lại, ticket mới giao bạn; đổi trường khác và thao tác của chính bạn thì bỏ qua. Mỗi ticket có một phiên riêng trong **Hội thoại**; bot chỉ đọc, không ghi lên Meegle. Ticket còn việc cho bạn thì bot nhắn DM Lark; ticket đã xong hoặc chỉ báo tin thì chỉ lưu trong app. Lần bật đầu chỉ theo dõi từ lúc đó.
+
+| Biến | Mặc định | Ý nghĩa |
+| --- | --- | --- |
+| `MEEGLE_CHAT_LISTEN` | 1 với `npm run day`, còn lại tắt | Bật/tắt phần đọc này |
+| `MEEGLE_DM` | 1 với `npm run day`, còn lại tắt | Nhắn DM khi ticket có việc cho bạn |
+| `MEEGLE_CHAT_POLL_MS` | 300000 | Nhịp đọc |
+| `MEEGLE_MAX_PER_DAY` | 20 | Số lượt xử lý ticket mỗi ngày; phần vượt chờ hôm sau |
+| `MEEGLE_MAX_AGE_HOURS` | 72 | Thông báo cũ hơn thì bỏ qua |
 
 Cắm sạc và để mở nắp; gập nắp thì máy vẫn sleep. Lệnh này đọc nhóm mỗi 5 phút (đổi bằng `LARK_RELAY_POLL_MS`) và không chạy khi `npm run dev` hoặc `npm run dm` còn mở. Tắt bằng Ctrl+C thì máy sleep lại như thường.
 

@@ -4,7 +4,7 @@ Bạn phân loại và viết bản yêu cầu ngắn từ nguyên văn được
 
 Các route hợp lệ:
 
-- `fyi`: tin listener Lark chỉ cần tóm tắt. Có dòng `Một tin mới trong nhóm đang theo dõi.` và `message_id: om_...`.
+- `fyi`: tin listener Lark chỉ cần tóm tắt. Có dòng `Một tin mới trong nhóm đang theo dõi.` và `message_id: om_...`. Tin nhóm chỉ báo có lỗi, không kèm log, ảnh, chữ lỗi, hay câu hỏi, và không có dòng `incident:`, là `fyi`, không phải `check-bug`: chưa ai nhờ điều tra.
 - `need-input`: thiếu dữ kiện. Hỏi log mà chưa có log. Hỏi bug mà chưa có mô tả, chưa có ảnh lỗi, và chưa có chữ lỗi. Hỏi PRD mà chưa có nguyên văn và chưa có link. Tin listener không có `message_id`. Nội dung giữa hai dòng `---` rỗng vẫn là `fyi` khi đã có `message_id`. Câu làm rõ đã kèm đoạn PRD để đối chiếu thì không chọn `need-input`.
 - `find-bug`: yêu cầu đã có dòng log dán kèm hoặc URL log. Câu xin tìm log mà chưa dán dòng log nào là `need-input`, không phải `find-bug`. Ảnh màn hình lỗi, mã HTTP, hay chữ debug trên ảnh không phải log.
 - `check-bug`: bug có triệu chứng (mô tả, ảnh lỗi, hoặc chữ lỗi) nhưng chưa có log. Tính cả khi chưa có tiêu đề, và cả khi dự án chỉ lộ qua link, tên miền, hoặc tên màn hình. Câu hỏi nguyên nhân (`what's causing`, `vì sao`, `check giúp`) kèm ảnh lỗi chọn route này.

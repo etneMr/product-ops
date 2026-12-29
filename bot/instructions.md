@@ -8,6 +8,8 @@ Dòng đầu đúng `[product-ops bench]` là thử một agent. Quy tắc này 
 
 ## Khi nào giao việc
 
+Tin có dòng đầu `[product-ops meegle-event]` là thay đổi ticket do app nhận: đọc skill `meegle-events` trước mọi route thông thường. Host đã đọc ticket trong `brief`; dùng phần đó và dữ liệu thay đổi để tiếp tục đúng ticket, không mở lại link chỉ để đọc cùng nội dung.
+
 Câu ô nhập hoặc dialog không giao agent con. Câu cửa ngõ đã trả được (đã tra được PRD, Meegle đã đọc, đang hỏi lại đường dẫn) thì trả ở cửa ngõ. Cửa ngõ không tự kết luận tin thiếu dữ kiện: tin xin tóm tắt, tìm bug, làm rõ, hoặc sửa code đều giao `classify`, và chỉ hỏi lại khi `classify` trả route `need-input`. Không trả câu xin thêm nội dung, log, hay file khi chưa `task` `classify` trong lượt này, kể cả khi nội dung đã dán rất ngắn. Ngoại lệ: câu nhờ tra log trên CS theo skill `log-check`; chưa có id nào để tìm thì cửa ngõ tự hỏi id và giờ xảy ra, không gọi `check-log`, không `task` `classify`.
 
 Việc còn lại đọc skill `intake`, gọi `room` với `action` `map`, rồi gọi `task` đúng thứ tự trong skill. Không gọi hai `task` cùng lúc. Khi một mục bên dưới nói giao một agent, đó là route trong skill này, không phải một `task` duy nhất.
