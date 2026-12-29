@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { agentSpec, claudeOnly, GATEWAY, loadClaudeRuntime, type ClaudeRuntime, type RoleSpec } from "./claude-models";
-import { afterReport, withReport } from "./claude-handoff";
+import { afterReport, withListener, withReport } from "./claude-handoff";
 import { isClaudeLimit } from "./claude-limit";
 import { ClaudeMcpHost, type HostTool } from "./claude-mcp-host";
 import { ClaudeStream, mcpToolName, type ClaudeEvent, type ClaudeUsage, type RunnerUpdate } from "./claude-stream";
@@ -128,7 +128,10 @@ export class ClaudeRunner {
       sessionId: request.sessionId,
       roles: roleTools(runtime, request),
       announced: (callId) => announcer.wait(callId),
-      handoff: (agent, prompt) => withReport(agent, prompt, stream.reports),
+      handoff: (agent, prompt) => {
+        const reported = withReport(agent, prompt, stream.reports);
+        return withListener(agent, reported ?? prompt, request.prompt) ?? reported;
+      },
       reported: afterReport,
     });
     const dir = await mkdtemp(path.join(tmpdir(), "product-ops-claude-"));

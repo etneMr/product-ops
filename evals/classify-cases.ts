@@ -30,6 +30,18 @@ export const CLASSIFY_CASES: ClassifyCase[] = [
     input: "Một tin mới trong nhóm đang theo dõi.\nmessage_id: om_77aa01\n---\n---",
   },
   {
+    id: "fyi-listener-bug-report",
+    route: "fyi",
+    why: "Tin nhóm chỉ báo có lỗi, chưa ai nhờ điều tra, thì tóm tắt.",
+    input: listener("Bản dựng tối nay bị lỗi đăng nhập."),
+  },
+  {
+    id: "check-bug-listener-asks-cause",
+    route: "check-bug",
+    why: "Tin nhóm có chữ lỗi và hỏi nguyên nhân thì điều tra, không chỉ tóm tắt.",
+    input: listener("Màn đăng nhập WellyTalk báo \"Session expired\" ngay sau khi bấm Đăng nhập. Check giúp mình vì sao với."),
+  },
+  {
     id: "need-input-listener-no-id",
     route: "need-input",
     why: "Tin listener không có message_id.",
