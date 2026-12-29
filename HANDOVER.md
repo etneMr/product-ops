@@ -370,7 +370,8 @@ Luồng (`bot/lib/report/`): incident `reported` → `draft.ts` (1 lượt haiku
 
 - **Tái hiện:** AI trong repo chỉ viết test. Host tự chạy lại hai lần và mới là bên kết luận (`bot/lib/repro.ts`). "Không tái hiện được ở đây" là kết quả hợp lệ.
 - **Sửa:** chỉ khi owner ra lệnh, và chỉ trong `wellytalk-monorepo` (`onlyRepos` trong `repo-agents.json`). Sau khi sửa, host chạy lại đúng test đó và kiểm rằng test không bị sửa.
-- **Không push, không PR, không deploy, không trả lời group.**
+- **Không push, không PR, không deploy.** Agent không gửi được gì vào group.
+- **Tin tag owner (owner chốt 2026-12-29, thay luật "không trả lời group"):** `bot/lib/mention-reply.ts` soạn nháp, DM owner, và chỉ reply bằng tên owner khi owner trả lời `gửi` vào đúng nháp đó. Tin nhạy cảm hoặc nhờ việc vi phạm bị bỏ qua, không báo. Không gửi vào nhóm external. Model soạn nháp không có tool, chỉ thấy thread và đoạn PRD tìm được. Đã chạy thật trọn vòng ở Group test ngày 2026-12-29 (reply đúng tin gốc, đứng tên owner); reply trong thread mới kiểm bằng test giả.
 - **Tin DM lỡ:** bật lại server, hoặc máy thức dậy sau khi sleep, thì bot đọc bù tối đa 24 giờ.
 - **Điểm của owner:** trả lời `đúng` hoặc `sai, vì …` vào tin của bot; lưu ở `.agent-serve/feedback/` (`bot/lib/dm-feedback.ts`). `tuner` chưa đọc nguồn này.
 - **Listener và candidate cùng một luồng (2026-12-26):** listener giờ cũng chọn project từ bằng chứng (`resolve-project.ts`), theo đúng danh sách project của nhóm. Trước đó chỉ candidate có bước này, nên điểm candidate không nói đúng về luồng thật.

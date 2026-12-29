@@ -26,6 +26,7 @@
     "cases:triage": "node scripts/triage-cases.mjs",
     "listen": "node scripts/with-env.mjs node scripts/phase2-listen.mjs",
     "candidate": "node scripts/with-env.mjs node scripts/candidate.mjs",
+    "mentions": "node scripts/with-env.mjs node scripts/mentions.mjs",
     "watch-job": "node scripts/watch-job.mjs",
     "dm": "npm run -s patch && node scripts/with-env.mjs node scripts/dm-serve.mjs"
   },

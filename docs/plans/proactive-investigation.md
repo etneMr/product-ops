@@ -327,7 +327,7 @@ Mở action theo từng mức rủi ro:
 
 Autonomous code change, push, PR, deploy và production write vẫn ngoài scope.
 
-Trạng thái (2026-12-25): mục 4 đã làm (`phase-7-prep.md`). Mục 2 và 3 không làm: owner đã chốt bot không trả lời trong group.
+Trạng thái (2026-12-25): mục 4 đã làm (`phase-7-prep.md`). Mục 2 và 3 không làm: owner đã chốt bot không trả lời trong group. 2026-12-29: owner mở riêng cho tin tag owner, có duyệt từng câu (HANDOVER §6f).
 
 ## 12. Chiến lược test
 

@@ -26,6 +26,10 @@ process.env.REPORT_DELIVER ??= "1";
 process.env.MEEGLE_CHAT_LISTEN ??= "1";
 // DM owner khi ticket có việc cần làm. Đặt =0 để chỉ xem trong app.
 process.env.MEEGLE_DM ??= "1";
+// Có người tag owner trong nhóm: DM bản nháp trả lời, chỉ gửi khi owner duyệt. Đặt =0 để tắt.
+process.env.LARK_MENTION_REPLY ??= "1";
+// Group test: owner tự tag mình cũng tính, để thử một mình.
+process.env.MENTION_TEST_CHATS ??= "oc_49e1caa66324d8c6409364da78a3110c";
 process.env.LARK_RELAY_POLL_MS ??= String(5 * 60_000);
 
 if (process.platform === "darwin") {

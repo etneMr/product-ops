@@ -142,6 +142,7 @@ test("cả luồng với lark-cli giả: chỉ DM của owner mở lượt, mỗ
   const live = [
     event({ message_id: "om_group", chat_id: "oc_group", chat_type: "group", content: "sửa luôn đi" }),
     event({ message_id: "om_stranger", chat_id: "oc_other", sender_id: "ou_stranger", content: "sửa luôn đi" }),
+    event({ message_id: "om_drop", reply_to: "om_draft", content: "bỏ" }),
     event({ reply_to: "om_report" }),
     event({ reply_to: "om_report" }),
   ];
@@ -167,6 +168,7 @@ else process.exit(2);
   const kv = createMemoryKv();
   await kv.put("dm/last", { chatId: "oc_dm", at: Date.now() - 60_000 });
   await kv.put("dm/seen/om_old", 1);
+  await kv.put("mention/draft/om_draft", { messageId: "om_tag", chatId: "oc_group", chatName: "Nhóm", text: "nháp", status: "pending", at: 1 });
   const turns: { text: string; id: string }[] = [];
   const send = (async (text: string, opts: { deliveryId: string }) => {
     turns.push({ text, id: opts.deliveryId });
@@ -180,11 +182,13 @@ else process.exit(2);
     bindDm({ send, kv: kv as never, logger: () => {} });
     assert.equal((await startDm()).ok, true);
     const sent = () => readFileSync(sentLog, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as string[]);
-    for (let i = 0; i < 100 && sent().length < 2; i += 1) await new Promise((done) => setTimeout(done, 100));
+    for (let i = 0; i < 100 && sent().length < 3; i += 1) await new Promise((done) => setTimeout(done, 100));
     await new Promise((done) => setTimeout(done, 300));
     assert.deepEqual(turns.map((t) => t.id).sort(), ["om_live", "om_missed"]);
     assert.match(turns.find((t) => t.id === "om_live")!.text, /^tái hiện\n\nNgười dùng đang trả lời tin[\s\S]*BÁO CÁO INCIDENT/);
-    assert.equal(sent().length, 2);
+    assert.equal(sent().length, 3);
+    // Trả lời vào nháp của tin tag do host xử lý, không mở lượt model.
+    assert.equal(((await kv.get("mention/draft/om_draft")) as { status?: string }).status, "dropped");
     for (const args of sent()) assert.equal(args[args.indexOf("--user-id") + 1], owner);
   } finally {
     await stopDm();

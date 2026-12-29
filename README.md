@@ -142,7 +142,7 @@ Khởi động lại dev server sau khi sửa config. Thử riêng bằng `npm r
 npm run dm
 ```
 
-Nhắn thẳng cho bot trong Lark. Bot chỉ nghe owner; tin group và tin của người khác bị bỏ qua. Bật lại server thì bot đọc bù tin lỡ, tối đa 24 giờ.
+Nhắn thẳng cho bot trong Lark. Bot chỉ nghe owner; tin group và tin của người khác không ra lệnh được cho bot. Bật lại server thì bot đọc bù tin lỡ, tối đa 24 giờ.
 
 1. **"Điều tra lỗi này"**: đọc code, log, ticket; không sửa gì.
 2. **"Tái hiện"** (có thể trả lời ngay vào tin báo cáo): AI chạy trong repo viết một test làm lộ lỗi. Host tự chạy lại test hai lần rồi mới báo đã tái hiện hay chưa.
@@ -151,6 +151,32 @@ Nhắn thẳng cho bot trong Lark. Bot chỉ nghe owner; tin group và tin của
 **Chấm câu trả lời:** bấm trả lời vào đúng câu trả lời hoặc báo cáo của bot, rồi nhắn `đúng`, hoặc `sai, vì …`. Bot lưu câu hỏi, câu trả lời và lý do vào `.agent-serve/feedback/` (Git bỏ qua), không gọi model. Chấm lại thì bản mới thay bản cũ. Khi câu trả lời của bot kết thúc bằng câu hỏi, `đúng` được hiểu là trả lời câu hỏi đó; muốn chấm thì dùng `/dung` hoặc `/sai lý do`. Chưa có gì tự sửa prompt từ các điểm này.
 
 Mặc định việc diễn ra ngay trong checkout của bạn trên nhánh mới, và chỉ khi checkout không còn thay đổi chưa commit. Muốn tách ra thì nói "làm trong worktree riêng". Repo được tái hiện và sửa nằm ở `onlyRepos` trong [`repo-agents.json`](repo-agents.json); repo khác chỉ được đánh giá.
+
+### Khi có người tag bạn trong nhóm
+
+`npm run day` cứ 2 phút xét 10 tin gần nhất tag đích danh bạn (không tính @all và tin của bot), kể cả tin trong thread. Tin cần bạn thì bot DM tin gốc kèm nháp. Bấm trả lời vào DM đó:
+
+- `gửi`: gửi nháp. `gửi: nội dung`: gửi câu của bạn. `bỏ`: bỏ qua. Câu khác, kể cả `ok`, không gửi gì.
+- Giao việc, hỏi hạn, xin quyết định: nháp ghi "chỉ gửi nếu bạn đồng ý", vì gửi đi là lời của bạn.
+- Câu trả lời đứng tên bạn, nằm đúng tin gốc; tin gốc ở trong thread thì trả lời trong thread.
+- Tin hỏi lương, mật khẩu, dữ liệu khách hay nhờ việc vi phạm: bỏ qua, không báo bạn. Log của server chỉ ghi `message_id`.
+- Nhóm có người ngoài công ty: chỉ báo bạn, không có nháp và không gửi được từ đây.
+- Bạn đã tự trả lời trong thread hoặc trả lời đúng tin đó thì bot không báo nữa.
+
+Gửi được thì tài khoản của bạn cần thêm quyền, cấp một lần:
+
+```bash
+lark-cli auth login --profile=cli_ab983b383af89f01 --scope "im:message.send_as_user"
+```
+
+Xem thử mà không gửi gì: `npm run mentions` (tin thật), `npm run mentions -- --cases` (bộ tình huống tự soạn, gồm các kiểu hỏi lương). Luật nằm ở [`bot/lib/mention-brief.md`](bot/lib/mention-brief.md).
+
+| Biến | Mặc định | Ý nghĩa |
+| --- | --- | --- |
+| `LARK_MENTION_REPLY` | 1 với `npm run day`, còn lại tắt | Bật/tắt; cần nghe DM đang bật |
+| `MENTION_TEST_CHATS` | Group test với `npm run day` | Nhóm mà tin bạn tự tag mình cũng tính, để thử một mình; cách nhau bằng dấu phẩy |
+| `MENTION_POLL_MS` | 120000 | Nhịp quét |
+| `MENTION_MODEL` | sonnet | Model phân loại và soạn nháp |
 
 ## Lark relay
 
