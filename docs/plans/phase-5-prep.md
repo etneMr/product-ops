@@ -143,6 +143,23 @@ Lượt `2026-12-26T10-44-07.814Z`: 4 case × 2 lần, cùng luồng với liste
 - **Judge chặn 3/8 báo cáo:** widget một lần, mũi tên cuộn cả hai lần.
 - **Mất nháp:** project bị chọn thành `cs-frontend` cả hai lần, nên không có nhánh PRD. Báo cáo nói `main@5e46f75` có giữ nháp theo hội thoại, trái với đáp án: cần owner xem lại đáp án.
 
+### 10.3. So với câu trả lời thật trong nhóm (2026-12-29)
+
+Incident `inc_0fb979c4fbb265afea09` (chat đã kết thúc không thấy trong All records). Bot báo riêng cho owner lúc 12:12, Giáp trả lời trong nhóm lúc 12:24. Chuẩn chấm là câu của Giáp; case đã thêm vào `expected.md` là `om_local_search_by_name`.
+
+Bằng chứng code đã có đủ câu trả lời (ô tìm không tìm theo tên, dán mã thì ra), nhưng báo cáo ghi "chưa trả lời được" và xin thêm mã hội thoại. Ba nguyên nhân: brief không bắt trả lời ca cụ thể trước; ảnh chụp trước tin báo 15 phút bị coi là trạng thái hiện tại; judge bác "đúng thiết kế" vì các ca khác không có id. Đã sửa `report-brief.md` và `judge-brief.md`.
+
+Đo bằng cách phát lại bằng chứng đã lưu, chỉ chạy lại bước viết và judge (không điều tra lại):
+
+| | Loại | Repo | Nguyên nhân | Việc cần làm |
+| --- | --- | --- | --- | --- |
+| Brief cũ (1 lượt chấm được) | một phần | đúng | một phần | sai |
+| Brief mới (1 lượt chấm được) | đúng | đúng | đúng | đúng |
+
+Đối chứng, mỗi case một lượt viết và judge, không chấm điểm: `om_local_assign_blank` và `om_local_widget_access_denied` vẫn là "chưa đủ dữ kiện", `om_x100b7d0219d454b0fe79193c9f8b020` vẫn là "đã thấy nguyên nhân". Không case nào bị đổi thành "không phải lỗi". Widget vẫn chưa ra đúng nguyên nhân. Mẫu còn nhỏ, và brief được chỉnh trên chính ca này; cần đo cả bộ candidate.
+
+Công cụ chấm từng bỏ cả lượt khi ghi chú dài quá 300 ký tự. Giờ cắt ngắn thay vì báo lỗi.
+
 ## 11. Đóng Phase 5 (2026-12-17)
 
 Đóng theo quyết định của owner dù điểm candidate chưa ổn định (§10). Chuyển sang giai đoạn sau; cả bốn việc đã làm ở Phase 6 và Phase 7 (2026-12-25):

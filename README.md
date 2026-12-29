@@ -154,7 +154,16 @@ Mặc định việc diễn ra ngay trong checkout của bạn trên nhánh mớ
 
 ### Khi có người tag bạn trong nhóm
 
-`npm run day` cứ 2 phút xét 10 tin gần nhất tag đích danh bạn (không tính @all và tin của bot), kể cả tin trong thread. Tin cần bạn thì bot DM tin gốc kèm nháp. Bấm trả lời vào DM đó:
+`npm run day` cứ 1 phút xét 10 tin gần nhất tag đích danh bạn (không tính @all và tin của bot), kể cả tin trong thread.
+
+**Bot trả lời luôn, không hỏi bạn:**
+
+- Bạn tự tag mình trong nhóm, hoặc trong chat 1-1 với một người (không tính chat với bot): bot làm điều bạn nhờ (dịch, tính, câu trích dẫn trong ngày, câu có sẵn trong thread hoặc PRD).
+- Bailey tag bạn, trong nhóm hay chat 1-1: trả lời thẳng mọi yêu cầu. Việc bot không tự làm được thì nó nhận lời, rồi DM bạn việc cần làm. Tin chỉ cảm ơn hay báo tin thì bot thả reaction. Nội dung nhạy cảm vẫn chặn. Danh sách người tin cậy ở `MENTION_TRUSTED`.
+- Người khác hỏi câu đơn giản: có đáp án trong thread hoặc PRD, kiến thức chung, hoặc cần hỏi lại cho rõ. Trước khi gửi, một lượt model thứ hai đọc lại ([`mention-check.md`](bot/lib/mention-check.md)); không chắc thì chuyển thành nháp. Gửi xong bot DM bạn câu đã gửi.
+- Không tự gửi với tin cũ hơn một ngày, và tối đa 10 câu mỗi nhóm mỗi ngày với người khác.
+
+**Còn lại** (giao việc, hỏi hạn, xin quyết định, không có dữ liệu) bot DM tin gốc kèm nháp. Bấm trả lời vào DM đó:
 
 - `gửi`: gửi nháp. `gửi: nội dung`: gửi câu của bạn. `bỏ`: bỏ qua. Câu khác, kể cả `ok`, không gửi gì.
 - Giao việc, hỏi hạn, xin quyết định: nháp ghi "chỉ gửi nếu bạn đồng ý", vì gửi đi là lời của bạn.
@@ -174,8 +183,9 @@ Xem thử mà không gửi gì: `npm run mentions` (tin thật), `npm run mentio
 | Biến | Mặc định | Ý nghĩa |
 | --- | --- | --- |
 | `LARK_MENTION_REPLY` | 1 với `npm run day`, còn lại tắt | Bật/tắt; cần nghe DM đang bật |
-| `MENTION_TEST_CHATS` | Group test với `npm run day` | Nhóm mà tin bạn tự tag mình cũng tính, để thử một mình; cách nhau bằng dấu phẩy |
-| `MENTION_POLL_MS` | 120000 | Nhịp quét |
+| `MENTION_TRUSTED` | Bailey | open_id những người được trả lời thẳng, cách nhau dấu phẩy |
+| `MENTION_AUTO` | bật | `0`: không tự gửi câu nào, tất cả chờ bạn duyệt |
+| `MENTION_POLL_MS` | 60000 | Nhịp quét |
 | `MENTION_MODEL` | sonnet | Model phân loại và soạn nháp |
 
 ## Lark relay

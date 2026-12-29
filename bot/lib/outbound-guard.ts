@@ -14,8 +14,8 @@ export function outboundBlock(input: { action: string; chatId?: string; userId?:
 }
 
 /**
- * A reply to a message that tagged the owner. Only `answerDraft` sends it, after the owner answered that exact
- * draft with "gửi"; these checks hold even then.
+ * A reply to a message that tagged the owner, sent only by `sendReply` in mention-reply.ts: the owner approved it,
+ * the owner tagged themself, or it is a simple answer that passed a second reading. These checks hold every time.
  */
 export function mentionReplyBlock(input: { external: boolean; text: string }): string | undefined {
   if (input.external) return "Nhóm có người ngoài công ty, hoặc không kiểm tra được nhóm.";
