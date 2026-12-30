@@ -248,7 +248,7 @@ export function larkCardTransport(openId: string): CardTransport {
     }
   };
   return {
-    send: async (card, key) => parse(await run(["im", "+messages-send", "--as", "bot", "--user-id", openId, "--msg-type", "interactive", "--content", JSON.stringify(card), "--idempotency-key", key.slice(0, 50), "--format", "json"])),
+    send: async (card, key) => parse(await run(["im", "+messages-send", "--as", "bot", "--user-id", openId, "--msg-type", "interactive", "--content", JSON.stringify(card), "--idempotency-key", larkKey(key), "--format", "json"])),
     update: async (messageId, card) => parse(await run(["im", "messages", "patch", "--as", "bot", "--message-id", messageId, "--data", JSON.stringify({ content: JSON.stringify(card) }), "--format", "json"])),
   };
 }
@@ -280,12 +280,18 @@ export async function larkMessageLink(messageId: string): Promise<string | undef
   }
 }
 
+/**
+ * Lark nhận khóa tối đa 50 ký tự. Khóa dài thì băm, không cắt đuôi: đuôi phân biệt tin tiến độ (`-p`) với câu trả lời (`-0`),
+ * cắt mất thì Lark coi câu trả lời là bản gửi lại và bỏ nó mà vẫn báo thành công.
+ */
+export const larkKey = (key: string): string => (key.length <= 50 ? key : `k-${hashOf(key, 40)}`);
+
 /** DM through the bot identity (tenant token). The idempotency key makes a repeated call a no-op at Lark. */
 export function larkDmSender(openId: string, format: "text" | "markdown" = "text"): SendFn {
   return async (raw, key) => {
     // lark-cli downloads images named in markdown and reads "@path" as a file: an answer must not trigger either.
     const text = format === "markdown" ? raw.replace(/!\[/g, "[").replace(/^@/, " @") : raw;
-    const r = await run(["im", "+messages-send", "--as", "bot", "--user-id", openId, `--${format}`, text, "--idempotency-key", key.slice(0, 50), "--format", "json"]);
+    const r = await run(["im", "+messages-send", "--as", "bot", "--user-id", openId, `--${format}`, text, "--idempotency-key", larkKey(key), "--format", "json"]);
     if (r.code !== 0) return { ok: false, error: redact(`${r.err} ${r.out}`).trim().slice(0, 300) || `lark-cli thoát mã ${r.code}` };
     try {
       const json = JSON.parse(r.out.slice(r.out.indexOf("{"))) as { ok?: boolean; data?: { message_id?: string } };
