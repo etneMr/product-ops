@@ -5,7 +5,7 @@
 ## 0. Quyết định 2026-12-17 (thay thế các phần cũ bên dưới nếu mâu thuẫn)
 
 - **Nguồn đọc:** clone sẵn ở `~/StackTechProjects` theo `repo-map.json` (BE đã đọc được qua `pick-repos.ts`; mục 1 "chưa khai repo BE" và "`extra: []` nên chưa đọc được BE" là lỗi thời). **Không** làm clone riêng `~/.product-ops/repos`, **không** token GitLab, **không** `fetch` ở phase này. Bước 0 và 1 cũ bỏ; bước 5 (GitLab API) hoãn.
-- **Ref mặc định:** `main` (nếu không có local `main` thì `origin/main`) cho mọi repo, kể cả `cs-helpcenter-rpc` (đang checkout `develop` nhưng có `origin/main`) và `wellytalk-monorepo` (đang checkout `stage`, có local `main`). Đọc bằng `git show`/`git grep <ref>`, không đọc working tree, không `checkout`. Provenance ghi `ref@sha7 + ngày commit`; ref có thể cũ hơn remote vì không fetch.
+- **Ref mặc định:** `origin/main` vừa fetch (không có thì `main` trên máy) cho mọi repo, kể cả `cs-helpcenter-rpc` (đang checkout `develop` nhưng có `origin/main`) và `wellytalk-monorepo` (đang checkout `stage`, có local `main`). Đọc bằng `git show`/`git grep <ref>`, không đọc working tree, không `checkout`. Provenance ghi `ref@sha7 + ngày commit`; fetch lỗi thì đọc bản có sẵn và ghi rõ là có thể cũ.
 - **Bản deploy:** chưa có mapping thật; `in_deploy_ref` = `unknown` (hoặc suy từ tag, ghi rõ là suy ra).
 - **FE bản mới chỉ là `wellytalk-monorepo`.** `wellytalk-frontend` không phải git repo, không nằm trong `repo-map.json`, bỏ.
 - **Bản cũ:** không cần BE cũ; `old-backend` và `ai-agent` ghi "thiếu source". Mục 7 đã chốt: câu 3 = không.
@@ -182,7 +182,7 @@ Thứ tự: 0 → 0b → 1 → 2 → 3 → 4 (đã dùng được), rồi 5–9.
 | --- | --- | --- |
 | 0b | Xong | Bộ chọn không còn cắt cứng ở 3 repo. Nhánh source grep tất định theo mọi repo có căn cứ trong ngân sách 90 giây; model fallback có ngân sách riêng tối đa 3 lượt. |
 | 1 | Làm lại | `git.ts`: wrapper hai chế độ. `read` chỉ đọc; `work` thêm worktree/checkout/add/commit nhưng chỉ trong worktree dưới `workRoot`, nhánh mới phải là `product-ops/*`. `push`, `fetch`, `remote`, `config`, `--ext-diff` và `--textconv` bị chặn. `repo-agent.ts` chưa chuyển sang wrapper này. |
-| 2 | Xong | `pin.ts`: worktree detached tại `main` (hoặc `origin/main`) dưới `~/.product-ops/read-trees`; provenance ghi `ref@sha7 (ngày)`; không fetch. Pin lỗi làm evidence lỗi, không âm thầm đọc working tree. |
+| 2 | Xong | `pin.ts`: worktree detached tại `origin/main` (không có thì `main`) dưới `~/.product-ops/read-trees`; fetch trước khi đọc, tối đa một lần mỗi 5 phút cho một repo (từ 30/12/2026); provenance ghi `ref@sha7 (ngày)`, fetch lỗi thì đọc bản có sẵn và ghi rõ. Pin lỗi làm evidence lỗi, không âm thầm đọc working tree. |
 | 3 | Xong | `fingerprint.ts`, `locate.ts`: git grep tất định, lần khóa i18n sang code; có kết quả thì không gọi model. File và số dòng đều được host kiểm ở cây đã ghim. |
 | 4 | Xong | `history.ts`: blame -w -M -C, pickaxe, cửa sổ 14 ngày, PR/MR từ subject, `in_deploy_ref` (unknown nếu không có deployRef), bỏ email, `verifyCommits`. |
 | 5 | Hoãn | GitLab API (commit → MR, deployments). |
