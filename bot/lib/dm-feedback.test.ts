@@ -6,6 +6,7 @@ import test from "node:test";
 import { createMemoryKv } from "@grok/agent-sdk/kv";
 import { asksOwner, parseGrade, saveFeedback } from "./dm-feedback";
 import { bindDm, botText, startDm, stopDm, wakeDm } from "./dm-listener";
+import { larkDmSender } from "./report/deliver";
 
 test("parseGrade nhận câu chấm rõ ràng", () => {
   assert.deepEqual(parseGrade(" Đúng rồi. "), { verdict: "dung", reason: "", explicit: false });
@@ -131,5 +132,29 @@ else process.exit(2);
   } finally {
     await stopDm();
     for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+});
+
+test("larkDmSender: khóa dài của tin tiến độ và câu trả lời không trùng nhau", async () => {
+  const fake = path.join(mkdtempSync(path.join(tmpdir(), "key-")), "lark-cli");
+  // Trả lại chính khóa đã nhận làm id tin, như Lark: cùng khóa thì cùng một tin.
+  writeFileSync(fake, `#!/usr/bin/env node
+const a = process.argv.slice(2);
+process.stdout.write(JSON.stringify({ ok: true, data: { message_id: a[a.indexOf("--idempotency-key") + 1] } }));
+`);
+  chmodSync(fake, 0o755);
+  const old = process.env.LARK_CLI;
+  process.env.LARK_CLI = fake;
+  try {
+    const send = larkDmSender("ou_owner1");
+    const keyOf = async (key: string) => ((await send("x", key)) as { externalId?: string }).externalId!;
+    const turn = "dm-mention-ask-om_x100b7c7a5f6d60a0ff715d00661985e";
+    const keys = [await keyOf(`${turn}-p`), await keyOf(`${turn}-0`), await keyOf(`${turn}-1`)];
+    assert.equal(new Set(keys).size, 3);
+    assert.ok(keys.every((key) => key.length <= 50));
+    assert.equal(await keyOf(`${turn}-0`), keys[1]);
+    assert.equal(await keyOf("dm-om_a-0"), "dm-om_a-0");
+  } finally {
+    if (old === undefined) delete process.env.LARK_CLI; else process.env.LARK_CLI = old;
   }
 });
