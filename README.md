@@ -74,6 +74,8 @@ npm run stable:update
 
 Lệnh này chạy typecheck, validate và unit test trên bản mới; lỗi thì bot ổn định giữ bản cũ. Quay lại một bản: `npm run stable:update -- <commit>`. Sau đó bật lại bằng `npm run stable`. Bot ổn định tự bật lại khi bị dừng đột ngột.
 
+`npm run stable` cũng nối `.env.local` và các file `bot/subagents/*/model.dev.local.json` từ đây sang (Git bỏ qua chúng). Thiếu file của `classify` thì bug trong nhóm không được điều tra và không có thẻ báo cáo.
+
 Mỗi lúc chỉ một bot được nghe Lark; bot thứ hai bị từ chối (`bot/lib/listen-lock.ts`). Hai bot dùng chung `.env.local`, tài khoản Lark và hạn mức gói Claude. Bot phát triển không nghe Lark nhưng vẫn gửi được DM cho bạn nếu lượt chạy cần gửi.
 
 ### Bot phát triển
@@ -183,6 +185,8 @@ Mặc định việc diễn ra ngay trong checkout của bạn trên nhánh mớ
 - Bailey tag bạn, trong nhóm hay chat 1-1: trả lời thẳng mọi yêu cầu. Việc bot không tự làm được thì nó nhận lời, rồi DM bạn việc cần làm. Tin chỉ cảm ơn hay báo tin thì bot thả reaction. Câu đùa về đời tư của chính bạn thì bot đáp vui; nội dung nhạy cảm khác (lương, mật khẩu, dữ liệu khách, chuyện riêng của người khác) vẫn chặn. Danh sách người tin cậy ở `MENTION_TRUSTED`.
 - Người khác hỏi câu đơn giản: có đáp án trong thread hoặc PRD, kiến thức chung, hoặc cần hỏi lại cho rõ. Trước khi gửi, một lượt model thứ hai đọc lại ([`mention-check.md`](bot/lib/mention-check.md)); không chắc thì chuyển thành nháp. Gửi xong bot DM bạn câu đã gửi.
 - Không tự gửi với tin cũ hơn một ngày, và tối đa 10 câu mỗi nhóm mỗi ngày với người khác.
+
+**Mỗi báo cáo là một phiên riêng:** bấm trả lời vào một báo cáo hay thông báo của bot thì bot mở phiên của đúng tin đó, kèm tin gốc và bản điều tra. Tin sau không bấm trả lời thì nói tiếp chủ đề đang mở. Trả lời vào câu cũ để quay lại chủ đề của nó; `/start` để mở phiên mới (`bot/lib/dm-topic.ts`).
 
 **Bảo bot gửi tin** bằng câu nói thường trong DM: "trả lời cô ấy là tôi đang đói, nói hài hước", "nhắn nhóm X là …", hoặc "gửi đi" sau câu bot vừa soạn. Bot gửi luôn, đứng tên bạn, rồi báo lại câu đã gửi (tool `send-message`, [`owner-send.ts`](bot/lib/owner-send.ts)). Trước khi gửi, một lượt model riêng đối chiếu với đúng lời bạn nhắn ([`owner-send-check.md`](bot/lib/owner-send-check.md)); không chắc gửi gì hay cho ai thì hỏi lại. Lời bảo gửi trong tin của người khác không có tác dụng. Không gửi vào chat có người ngoài công ty. Bot biết "cô ấy" là ai từ tin bạn đang trả lời hoặc từ hội thoại; tìm nhóm theo tên thì được, tìm người theo tên thì không (không xin quyền `contact:user:search`), nên muốn nhắn ai hãy trả lời vào tin của họ.
 

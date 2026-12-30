@@ -9,6 +9,7 @@ import type { SendMessageFn } from "@grok/agent-sdk/channels";
 import type { HostKvApi } from "@grok/agent-sdk/kv";
 import { dropHanGloss, larkDocLinks, repairLarkLinks } from "./answer-check";
 import { asksOwner, clip, feedbackDir, parseGrade, saveFeedback, type AnswerRecord, type Grade } from "./dm-feedback";
+import { dmToken, isProgress, openTopic, setOpenTopic, topicContext, topicLink, topicOfToken } from "./dm-topic";
 import { larkBin, redact, withLarkProfile } from "./lark-bin";
 import { answerDraft } from "./mention-reply";
 import { botSaid, hostTurn, ownerSaid } from "./owner-send";
@@ -262,11 +263,16 @@ async function onEvent(ev: DmEvent): Promise<void> {
   const grade = ev.replyTo ? parseGrade(ev.content) : undefined;
   if (grade && (await takeGrade(ev, grade, sendDm))) return;
 
-  const token = `dm:${ev.chatId}:${await currentEpoch(ev.chatId)}`;
-  const [text, quoted] = await Promise.all([withForwarded(ev).then(withAttachments), quotedMessage(ev)]);
+  const epoch = await currentEpoch(ev.chatId);
+  const [text, replied] = await Promise.all([withForwarded(ev).then(withAttachments), quotedMessage(ev)]);
+  const topic = (await topicOfReply(ev, replied?.fromBot, drafted !== undefined)) ?? (await openTopic(s.kv, ev.chatId, epoch));
+  await setOpenTopic(s.kv, ev.chatId, epoch, topic);
+  const token = dmToken(ev.chatId, epoch, topic);
+  const quoted = replied?.text;
+  const found = ev.replyTo ? await topicContext(s.kv, token, await topicLink(s.kv, ev.replyTo)) : undefined;
   const done = await ownerSaid(s.kv, token, ev.messageId, ev.content, quoted);
   try {
-    await runTurn([text, drafted?.context, quoted].filter(Boolean).join("\n\n"), token, ev.messageId, sendDm);
+    await runTurn([text, drafted?.context, quoted, found].filter(Boolean).join("\n\n"), token, ev.messageId, sendDm);
   } finally {
     done();
   }
@@ -276,7 +282,19 @@ async function onEvent(ev: DmEvent): Promise<void> {
 export async function dmAsk(message: string, deliveryId: string): Promise<{ ok: boolean; error?: string }> {
   const last = (await s.kv?.get(LAST_KEY)) as { chatId?: unknown } | undefined;
   if (typeof last?.chatId !== "string") return { ok: false, error: "chưa biết chat DM của owner" };
-  return dmFollowUp(message, `dm:${last.chatId}:${await currentEpoch(last.chatId)}`, deliveryId);
+  const epoch = await currentEpoch(last.chatId);
+  return dmFollowUp(message, dmToken(last.chatId, epoch, await openTopic(s.kv, last.chatId, epoch)), deliveryId);
+}
+
+/** Chủ đề của tin owner bấm trả lời. undefined: tin đó không mở chủ đề nào, nói tiếp chủ đề đang mở. */
+async function topicOfReply(ev: DmEvent, fromBot: string | undefined, isDraft: boolean): Promise<string | undefined> {
+  if (!ev.replyTo) return undefined;
+  const link = await topicLink(s.kv, ev.replyTo);
+  if (link) return link.topic;
+  const record = (await s.kv?.get(answerKey(ev.replyTo))) as AnswerRecord | undefined;
+  if (record) return record.topic ?? "";
+  if (isDraft) return ev.replyTo;
+  return fromBot === undefined || isProgress(fromBot) ? undefined : ev.replyTo;
 }
 
 /** One gateway turn in the DM session, with the live progress message, then the answer back to the owner. */
@@ -307,7 +325,7 @@ async function runTurn(message: string, token: string, deliveryId: string, sendD
       return;
     }
     if (r.externalId) {
-      const record: AnswerRecord = { answerId: r.externalId, question: clip(message), answer: clip(answer.text), sessionId: session.id, at: Date.now() };
+      const record: AnswerRecord = { answerId: r.externalId, question: clip(message), answer: clip(answer.text), sessionId: session.id, topic: topicOfToken(token), at: Date.now() };
       await s.kv?.put(answerKey(r.externalId), record);
     }
   }
@@ -487,12 +505,12 @@ export function quotedText(stdout: string, messageId: string): string | undefine
   }
 }
 
-async function quotedMessage(ev: DmEvent): Promise<string | undefined> {
+async function quotedMessage(ev: DmEvent): Promise<{ text?: string; fromBot?: string } | undefined> {
   if (!ev.replyTo) return undefined;
   const out = await readMessages(["+messages-mget", "--message-ids", ev.replyTo]);
   const text = quotedText(out.stdout, ev.replyTo);
   log(`tin được trả lời ${ev.replyTo}: ${text ? `${text.length} ký tự` : `không đọc được${out.error ? ` (${out.error})` : ""}`}`);
-  return text;
+  return { text, fromBot: botText(out.stdout, ev.replyTo) };
 }
 
 /** The event carries only `[Merged forward]`; the forwarded messages need a separate read. */

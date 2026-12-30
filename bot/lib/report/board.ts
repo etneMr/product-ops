@@ -1,5 +1,6 @@
 import type { HostKvApi } from "@grok/agent-sdk/kv";
 import type { Incident } from "../contracts";
+import { linkTopic } from "../dm-topic";
 import type { IncidentStore } from "../incident-store";
 import { renderCard, type CardSource, type CardStatus, type LarkCard } from "./card";
 import type { SendResult } from "./deliver";
@@ -44,7 +45,10 @@ export function createBoard(deps: BoardDeps): Board {
       deps.log?.(`card ${incidentId}: không cập nhật được, gửi thẻ mới (${updated.error})`);
     }
     const sent = await transport.send(card, idempotencyKey);
-    if (sent.ok && sent.externalId) await kv.put(key(incidentId), { messageId: sent.externalId });
+    if (sent.ok && sent.externalId) {
+      await kv.put(key(incidentId), { messageId: sent.externalId });
+      await linkTopic(kv, sent.externalId, { topic: incidentId, incidentId });
+    }
     return sent;
   };
 

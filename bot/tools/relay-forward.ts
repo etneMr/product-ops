@@ -4,6 +4,7 @@ import * as z from "zod/v4";
 import { larkBin, redact, withLarkProfile } from "../lib/lark-bin";
 import { OUTPUT_ID, sendAllowed, sendBlockReason } from "../lib/department";
 import { CLAUDE_CHANNEL } from "../lib/caller";
+import { linkTopic, sessionFindings } from "../lib/dm-topic";
 import { onlySubagentOpen } from "../lib/open-subagent";
 import { claimSend, finishSend } from "../lib/relay-claim";
 import { relayDelivered, relayRunning } from "../lib/relay-runner";
@@ -105,6 +106,9 @@ export default defineTool({
       relayDelivered(input.messageId, "failed", `lark-cli mã ${output.code}`);
       return { ok: false, ...base, error: `lark-cli trả lỗi. ${detail}` };
     }
+    // Owner trả lời vào báo cáo này thì DM phải có lại tin gốc và bản điều tra.
+    const dmMessageId = /"message_id"\s*:\s*"(om_[A-Za-z0-9_-]+)"/.exec(output.stdout)?.[1];
+    if (dmMessageId) await linkTopic(ctx.host.kv, dmMessageId, { topic: input.messageId, context: await sessionFindings(ctx.stateRoot, ctx.session.id) });
     relayDelivered(input.messageId, "sent");
     return { ok: true, delivered: true, messageId: input.messageId };
   },

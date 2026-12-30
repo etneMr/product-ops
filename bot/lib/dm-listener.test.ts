@@ -158,7 +158,7 @@ const a = process.argv.slice(2);
 const out = (v) => process.stdout.write(JSON.stringify(v) + "\\n");
 if (a.includes("consume")) { for (const e of ${JSON.stringify(live)}) out(e); setInterval(() => {}, 1000); }
 else if (a.includes("+chat-messages-list")) out(${JSON.stringify(listed)});
-else if (a.includes("+messages-mget")) out({ data: { messages: [{ message_id: "om_report", content: "BÁO CÁO INCIDENT" }] } });
+else if (a.includes("+messages-mget")) out({ data: { messages: [{ message_id: "om_report", content: "BÁO CÁO INCIDENT", sender: { sender_type: "app" } }] } });
 else if (a.includes("+messages-send")) { require("fs").appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(a) + "\\n"); out({ ok: true, data: { message_id: "om_sent" } }); }
 else process.exit(2);
 `);
@@ -171,6 +171,7 @@ else process.exit(2);
   await kv.put("dm/seen/om_old", 1);
   await kv.put("mention/draft/om_draft", { messageId: "om_tag", chatId: "oc_group", chatName: "Nhóm", text: "nháp", status: "pending", at: 1 });
   await kv.put("mention/draft/om_draft2", { messageId: "om_tag2", chatId: "oc_group", chatName: "Nhóm", from: "Bình", content: "có bản UAT mới không", text: "", status: "pending", at: 1 });
+  await kv.put("dm/topic/om_report", { topic: "om_src", context: "对话ID 2137900549475033088, check-log lỗi" });
   const turns: { text: string; id: string; token?: string }[] = [];
   const send = (async (text: string, opts: { deliveryId: string; continuationToken?: string }) => {
     turns.push({ text, id: opts.deliveryId, token: opts.continuationToken });
@@ -187,7 +188,11 @@ else process.exit(2);
     for (let i = 0; i < 100 && sent().length < 4; i += 1) await new Promise((done) => setTimeout(done, 100));
     await new Promise((done) => setTimeout(done, 300));
     assert.deepEqual(turns.map((t) => t.id).sort(), ["om_live", "om_missed", "om_task"]);
-    assert.match(turns.find((t) => t.id === "om_live")!.text, /^tái hiện\n\nNgười dùng đang trả lời tin[\s\S]*BÁO CÁO INCIDENT/);
+    assert.match(turns.find((t) => t.id === "om_live")!.text, /^tái hiện\n\nNgười dùng đang trả lời tin[\s\S]*BÁO CÁO INCIDENT[\s\S]*<ban_dieu_tra>\n对话ID 2137900549475033088/);
+    // Trả lời vào báo cáo: phiên của báo cáo đó, không lẫn với việc khác.
+    assert.equal(turns.find((t) => t.id === "om_live")!.token, "dm:oc_dm:0:om_src");
+    assert.notEqual(turns.find((t) => t.id === "om_task")!.token, "dm:oc_dm:0:om_src");
+    assert.equal(((await kv.get("dm/answer/om_sent")) as { topic?: string }).topic !== undefined, true);
     assert.equal(sent().length, 4);
     // Trả lời nháp: câu khác "gửi", "bỏ" mở một lượt kèm tin gốc và nháp vẫn chờ; "bỏ" do host xử lý.
     assert.match(turns.find((t) => t.id === "om_task")!.text, /^git fetch rồi xem lại\n\nOwner nói câu trên[\s\S]*chưa gửi[\s\S]*oc_group, replyTo om_tag2[\s\S]*Bình · Nhóm: có bản UAT mới không/);
@@ -195,7 +200,7 @@ else process.exit(2);
     assert.equal(((await kv.get("mention/draft/om_draft")) as { status?: string }).status, "dropped");
     // Owner tự tag một việc phải tra: cùng phiên DM, mỗi tin một lượt.
     assert.deepEqual([await dmAsk("tra UAT", "mention-ask-om_a"), await dmAsk("tra UAT", "mention-ask-om_a")], [{ ok: true }, { ok: true }]);
-    assert.deepEqual(turns.filter((t) => t.id === "mention-ask-om_a").map((t) => t.token), [turns[0]!.token]);
+    assert.deepEqual(turns.filter((t) => t.id === "mention-ask-om_a").map((t) => t.token), [`dm:oc_dm:0${await kv.get("dm/topic-open/oc_dm/0") ? `:${await kv.get("dm/topic-open/oc_dm/0")}` : ""}`]);
     for (const args of sent()) assert.equal(args[args.indexOf("--user-id") + 1], owner);
   } finally {
     await stopDm();

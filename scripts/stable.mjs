@@ -2,7 +2,7 @@
 // usage: npm run stable                     chạy bot ổn định (lần đầu tự tạo thư mục và chép dữ liệu)
 //        npm run stable:update [-- <ref>]   đưa bot ổn định lên <ref> (mặc định: commit mới nhất của master)
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -74,6 +74,14 @@ function setup() {
   }
   const env = path.join(stable, ".env.local");
   if (!existsSync(env) && existsSync(path.join(dev, ".env.local"))) symlinkSync(path.join(dev, ".env.local"), env);
+  // Git bỏ qua các file này. Thiếu bản của classify thì listener không phân loại tin nhóm, không điều tra, không gửi thẻ báo cáo.
+  for (const agent of readdirSync(path.join(dev, "bot", "subagents"))) {
+    const config = path.join("bot", "subagents", agent, "model.dev.local.json");
+    if (existsSync(path.join(dev, config)) && existsSync(path.dirname(path.join(stable, config))) && !existsSync(path.join(stable, config))) symlinkSync(path.join(dev, config), path.join(stable, config));
+  }
+  if (!existsSync(path.join(stable, "bot", "subagents", "classify", "model.dev.local.json"))) {
+    console.error("CẢNH BÁO: thiếu bot/subagents/classify/model.dev.local.json, nên bug trong nhóm sẽ không được điều tra và không có thẻ báo cáo.");
+  }
   // web được cài sau cùng, nên có nó nghĩa là đã cài đủ.
   if (!existsSync(path.join(stable, "web", "node_modules", ".package-lock.json")) && !install()) fail("npm ci lỗi. Chạy lại lệnh này để thử tiếp.");
   const state = path.join(stable, ".agent-serve");

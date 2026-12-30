@@ -9,7 +9,7 @@ export type Verdict = "dung" | "sai";
 export type Grade = { verdict: Verdict; reason: string; explicit: boolean };
 
 /** Ghi lúc gửi câu trả lời, để lúc chấm biết nó trả lời câu hỏi nào và ở phiên nào. */
-export type AnswerRecord = { answerId: string; question: string; answer: string; sessionId: string; at: number };
+export type AnswerRecord = { answerId: string; question: string; answer: string; sessionId: string; /** Chủ đề DM (`dm-topic.ts`); rỗng là hội thoại chung. */ topic?: string; at: number };
 
 export type Feedback = Grade & {
   answerId: string;
